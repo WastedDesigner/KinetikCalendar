@@ -9,16 +9,16 @@
 
 There's no sign-in and no API key. Each calendar is read from its private iCal (`.ics`) subscription link, so it works with almost any calendar app. It's a small portable app with no installer, about 13 MB in memory and no measurable CPU use while idle. It's the calendar companion to [Kinetik Stats](https://github.com/WastedDesigner/Kinetik), the taskbar system monitor, and shares its look.
 
-![Kinetik Calendar on the desktop in the Midnight, Navy and Light themes](screenshots/hero.png)
+![Kinetik Calendar's main window in Signal Dark and Signal Light, with the desktop widget](screenshots/hero.png)
 
 > **About this project:** I made this for my own desktop and decided to share it in case anyone else finds it useful. If you run into a bug or have an idea for a feature, please [open an issue](../../issues).
 
-**Latest version: v2.1.0.** [Download it from Releases](../../releases/latest).
+**Latest version: v3.0.0.** [Download it from Releases](../../releases/latest).
 
 ## Contents
 
+- [What's new in 3.0](#whats-new-in-30)
 - [What's new in 2.0](#whats-new-in-20)
-
 - [Features](#features)
 - [Themes and layouts](#themes-and-layouts)
 - [Download and use](#download-and-use)
@@ -31,6 +31,20 @@ There's no sign-in and no API key. Each calendar is read from its private iCal (
 - [Known limitations](#known-limitations)
 - [Building from source](#building-from-source)
 - [License](#license)
+
+## What's new in 3.0
+
+The Signal look from Kinetik Stats and Kinetik Notes, and a main window.
+
+- **Main window:** click the tray icon for the whole calendar: a month, week or agenda view, a big number for the selected day, a **NOW** block for the event in progress and a numbered list of the coming days. Arrow keys move the day, PageUp/PageDown change month or week, **T** jumps to today and **M / W / A** switch view. Click an event to open it on the web.
+- **Signal Dark and Signal Light** widget themes: Impact headings, square corners, an orange rule and a solid orange block for today and for what's on now. They're also in the app theme list, with a Signal accent.
+- Your calendars, colours and settings carry over unchanged; the widget switches to Signal Dark once, and any other theme is still there.
+
+![The main window in Signal Light](screenshots/main-signal-light.png)
+
+<table>
+<tr><td width="50%" valign="top"><img src="screenshots/main-week.png" alt="Week view"><br><sub><b>Week</b></sub></td><td width="50%" valign="top"><img src="screenshots/main-agenda.png" alt="Agenda view"><br><sub><b>Agenda</b></sub></td></tr>
+</table>
 
 ## What's new in 2.1
 
@@ -69,9 +83,9 @@ Part of the Kinetik apps, with [Kinetik Stats](https://github.com/WastedDesigner
 
 ## Themes and layouts
 
-13 built-in themes plus **Match Windows**, which follows Windows' light or dark mode: Midnight, Navy, Graphite, Nord, Dracula, Solarized, Forest, Ocean, Sunset, Mono, Light, Paper and Frost. Pick your own accent and background colours on top of any theme.
+15 built-in themes plus **Match Windows**, which follows Windows' light or dark mode: Signal Dark, Signal Light, Midnight, Navy, Graphite, Nord, Dracula, Solarized, Forest, Ocean, Sunset, Mono, Light, Paper and Frost. Pick your own accent and background colours on top of any theme.
 
-![Dracula, Nord, Paper and Forest themes with the week view](screenshots/themes.png)
+![The Signal Dark and Signal Light widgets](screenshots/themes.png)
 
 <img src="screenshots/clock-week.png" alt="Big clock title, week strip and week numbers in the Graphite theme" align="right" width="300">
 

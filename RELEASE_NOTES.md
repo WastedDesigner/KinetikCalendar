@@ -1,5 +1,13 @@
 # Release notes
 
+## v3.0.0
+
+The Signal look from Kinetik Stats and Notes.
+
+- **New main window** (click the tray icon): month, week and agenda views, a big selected-day number, square cells with event chips, a NOW block and numbered day list on the right. Keys: arrows, PageUp/PageDown, T, M/W/A.
+- **Signal Dark and Signal Light** widget themes (Impact headings, square corners, orange rule and today block), also added as app themes with a Signal accent. Existing themes still work; the widget moves to Signal Dark once.
+- Your calendars, colours and settings are untouched.
+
 ## v2.2.0
 
 Now on .NET 10 (LTS). Needs the free .NET 10 Desktop Runtime (x64); settings and data carry over.

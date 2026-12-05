@@ -24,11 +24,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Kinetik Calendar")]
 [assembly: AssemblyProduct("Kinetik Calendar")]
 [assembly: AssemblyCopyright("Copyright © 2026 Akila Sella Hennedige")]
-[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyVersion("3.0.0.0")]
 
 static class Program
 {
-    public const string Version = "2.2.0";
+    public const string Version = "3.0.0";
+    public static string DemoTheme; // --light: demo screenshots in Signal Light
     public static bool Demo; // --demo: made-up calendars, nothing read from or saved to this PC
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
@@ -37,6 +38,7 @@ static class Program
     {
         bool created;
         Demo = args.Contains("--demo");
+        if (Demo && args.Contains("--light")) DemoTheme = "Signal Light";
         using (new Mutex(true, Demo ? @"Local\KinetikCalendarDemo" : @"Local\KinetikCalendar", out created))
         {
             if (!created) return; // already running
@@ -49,6 +51,16 @@ static class Program
             Backup.KeyName = "KinetikCalendar"; Backup.AppTitle = "Kinetik Calendar";
             if (!Demo) Backup.OfferRestore();
             var app = new CalApp(args.Contains("--settings"));
+            if (args.Contains("--main")) app.OpenMain();
+            foreach (var a in args) if (a.StartsWith("--view=")) app.SetMainView(int.Parse(a.Substring(7)));
+            int shot = Array.IndexOf(args, "--shot"); // --main --shot <png>: save the main window and quit (for screenshots)
+            if (shot >= 0 && shot + 1 < args.Length)
+            {
+                var path = args[shot + 1];
+                var t = new System.Windows.Forms.Timer { Interval = 2500 };
+                t.Tick += (s, e) => { t.Stop(); app.MainShot(path); app.Quit(); };
+                t.Start();
+            }
             using (new KinetikSuite.Shutdown("KinetikCalendar" + (Demo ? "Demo" : ""), app.Quit))
                 Application.Run(app);
         }
@@ -144,7 +156,8 @@ class Settings
     const string KeyPath = @"Software\KinetikCalendar";
     public int X = int.MinValue, Y = int.MinValue, Width = 320, Scale = 100, Opacity = CommonMenu.DefaultOpacity, Round = 100, Days = 7, Layer = 0, SyncMin = 15, MaxHeight = 0, RemindMin = 10; // MaxHeight 0 = as tall as the screen allows
     public bool Locked, Snap = true, Shadow = true, Border = true, ClickThrough, Animate = true, ClickOpens = true;
-    public string ThemeName = "Midnight", FontName = "", CategoryColors = ""; // CategoryColors: "name=ARGB;name=ARGB", see Cats
+    public int SignalLook; // 1 once the widget has been moved to the Signal theme (3.0.0); the calendars themselves are never touched
+    public string ThemeName = "Signal Dark", FontName = "", CategoryColors = ""; // CategoryColors: "name=ARGB;name=ARGB", see Cats
     public int Accent, BgColor; // ARGB; 0 means the theme's own
     public int Density = 1, Marker = 0, MonthStyle = 0, FirstDay = -1, TitleStyle = 0, MaxPerDay = 0;
     public bool MergeDupes = true, WeekNumbers, ShadeWeekends = true, ShowDetails = true, ShowLocation = true, ShowPast = true, ShowAllDay = true, ShowEmptyDays, Countdown = true, ProgressBars = true, ShowWeather = true;
@@ -192,7 +205,7 @@ class Settings
     // restored into it or OneDrive/another program has it busy.
     public static Settings Load()
     {
-        if (Program.Demo) return DemoData.Settings();
+        if (Program.Demo) { var d = DemoData.Settings(); if (Program.DemoTheme != null) d.ThemeName = Program.DemoTheme; return d; }
         Settings s = null;
         for (int attempt = 0; attempt < 4; attempt++)
         {
@@ -239,6 +252,7 @@ class Settings
                 if (k.GetValue("MonthStyle") == null && I(k, "ShowMonth", 1) == 0) s.MonthStyle = 2;
                 if (k.GetValue("TitleStyle") == null && I(k, "ShowTitle", 1) == 0) s.TitleStyle = 2;
                 if (k.GetValue("ThemeName") == null) s.ThemeName = I(k, "Theme", 0) == 1 ? "Light" : I(k, "Theme", 0) == 2 ? "Auto" : "Midnight";
+                if (k.GetValue("SignalLook") == null) { s.ThemeName = "Signal Dark"; s.Accent = 0; s.BgColor = 0; s.SignalLook = 1; } // 3.0.0: the new look, once
                 s.SyncMin = Math.Max(5, s.SyncMin);
 
                 using (var fk = k.OpenSubKey("Feeds"))
@@ -334,8 +348,12 @@ class Theme
         Name = name; Bg = bg; Text = text; Sub = sub; Accent = accent; Light = light;
     }
 
-    public Color Track { get { return Light ? Color.FromArgb(26, 0, 0, 0) : Color.FromArgb(34, 255, 255, 255); } }
-    public Color Line { get { return Term ? Color.FromArgb(110, Sub) : Light ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(28, 255, 255, 255); } }
+    // The Signal themes share Kinetik Stats' industrial look: Impact headings, square corners, one orange block.
+    public bool Sig { get { return Name != null && Name.StartsWith("Signal"); } }
+    public Color Ink { get { return Color.FromArgb(8, 8, 7); } } // text on the accent block
+
+    public Color Track { get { return Sig ? Color.FromArgb(60, 0, 0, 0) : Light ? Color.FromArgb(26, 0, 0, 0) : Color.FromArgb(34, 255, 255, 255); } }
+    public Color Line { get { return Sig ? (Light ? C(217, 211, 197) : C(42, 45, 48)) : Term ? Color.FromArgb(110, Sub) : Light ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(28, 255, 255, 255); } }
 
     static Color C(int r, int g, int b) { return Color.FromArgb(r, g, b); }
 
@@ -359,6 +377,8 @@ class Theme
 
     public static readonly Theme[] All =
     {
+        new Theme("Signal Dark", C(13, 14, 15), C(244, 241, 234), C(141, 146, 150), C(255, 90, 0), false),
+        new Theme("Signal Light", C(247, 243, 235), C(8, 8, 7), C(107, 102, 92), C(255, 90, 0), true),
         new Theme("Midnight", C(22, 22, 26), C(242, 242, 246), C(168, 168, 180), C(240, 88, 88), false),
         new Theme("Navy", C(22, 27, 40), C(236, 240, 248), C(138, 150, 176), C(77, 166, 255), false),
         new Theme("Graphite", C(40, 40, 44), C(236, 236, 236), C(160, 160, 166), C(255, 159, 10), false),
@@ -384,7 +404,7 @@ class Theme
         // "App" follows the theme and accent colour every Kinetik app shares.
         if (name == "App") { var l = KinetikSuite.Look.Current; return new Theme("App", l.Card, l.Text, l.Sub, l.Accent, l.Light); }
         foreach (var t in All) if (t.Name == name) return t;
-        return All[0];
+        return Get("Midnight");
     }
 
     static bool appsLight;
@@ -1542,6 +1562,7 @@ class CalApp : ApplicationContext
     readonly System.Windows.Forms.Timer minute = new System.Windows.Forms.Timer();
     readonly System.Windows.Forms.Timer saveTimer = new System.Windows.Forms.Timer { Interval = 600 };
     SettingsForm settingsForm;
+    MainForm main;
     readonly Dictionary<string, DateTime> reminded = new Dictionary<string, DateTime>(); // announced events, see Reminders
     public readonly SortedSet<string> Categories = new SortedSet<string>(StringComparer.OrdinalIgnoreCase); // categories seen in the events on show
     int busy;
@@ -1569,7 +1590,7 @@ class CalApp : ApplicationContext
         tray.Text = Program.Demo ? "Kinetik Calendar (demo)" : "Kinetik Calendar";
         Backup.BeforeExit = () => tray.Visible = false;
         tray.ContextMenuStrip = Menu;
-        tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenSettings(null); };
+        tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenMain(); };
         tray.Visible = true;
 
         // Show the saved copies straight away, then sync
@@ -1625,6 +1646,7 @@ class CalApp : ApplicationContext
         if (locked) return;
         if (DateTime.Today != shownDay) { shownDay = DateTime.Today; Widget.P.Selected = null; Widget.P.ViewOffset = 0; Rebuild(); Sync(); }
         else Widget.Render(false);
+        if (main != null && !main.IsDisposed) main.Invalidate();
         Widget.Shimmer();
         CheckReminders();
         NextEvent.Write(Widget.P.Events);
@@ -1722,6 +1744,7 @@ class CalApp : ApplicationContext
         Widget.SetEvents(all);
         NextEvent.Write(all);
         if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.PreviewChanged();
+        if (main != null && !main.IsDisposed) main.Reload();
     }
 
     // Called by Settings after any change. `rebuild` when it affects which events are on show.
@@ -1794,6 +1817,21 @@ class CalApp : ApplicationContext
         Widget.SetEvents(events);
     }
 
+    public void SetMainView(int v) { if (main != null) main.View = v; }
+    public void MainShot(string path) { if (main != null) main.Shot(path); }
+
+    public void OpenMain()
+    {
+        if (main == null || main.IsDisposed)
+        {
+            main = new MainForm(this);
+            main.FormClosed += (s, e) => main = null;
+        }
+        main.Show();
+        if (main.WindowState == FormWindowState.Minimized) main.WindowState = FormWindowState.Normal;
+        main.Activate();
+    }
+
     public void OpenSettings(string page)
     {
         if (settingsForm == null || settingsForm.IsDisposed)
@@ -1822,6 +1860,7 @@ class CalApp : ApplicationContext
         tray.Visible = false;
         Cfg.Save();
         if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.Close();
+        if (main != null && !main.IsDisposed) main.Close();
         Widget.Close();
         ExitThread();
     }
@@ -1853,7 +1892,9 @@ class Painter : IDisposable
     public DateTime? Selected, HoverDay; // a day clicked in the month or week view, and the one under the mouse
     readonly SolidBrush brush = new SolidBrush(Color.White);
     readonly List<Row> head = new List<Row>(), body = new List<Row>();
-    Font fLabel, fValue, fHead, fSmall, fTitle, fClock, fClockSub, fDay, fDayBold;
+    Font fLabel, fValue, fHead, fSmall, fTitle, fClock, fClockSub, fDay, fDayBold, fImp, fImpS;
+    bool Sig { get { return Th.Sig && Draw.Has("Impact"); } }
+    float Rd(float r) { return Th.Sig ? 0 : r; }
     string fontKey;
 
     public float U = 1;
@@ -1918,7 +1959,7 @@ class Painter : IDisposable
     void EnsureFonts()
     {
         var fam = c.FontName != "" && Draw.Has(c.FontName) ? c.FontName : Theme.IsTerm(c.ThemeName) ? Theme.Mono : Draw.Family;
-        var key = fam + "|" + U.ToString("0.000");
+        var key = fam + "|" + U.ToString("0.000") + "|" + Sig;
         if (fontKey == key) return;
         DisposeFonts();
         fLabel = new Font(fam, 12.5f * U, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -1930,13 +1971,21 @@ class Painter : IDisposable
         fClockSub = new Font(fam, 13f * U, FontStyle.Regular, GraphicsUnit.Pixel);
         fDay = new Font(fam, 11.5f * U, FontStyle.Regular, GraphicsUnit.Pixel);
         fDayBold = new Font(fam, 11.5f * U, FontStyle.Bold, GraphicsUnit.Pixel);
+        if (Sig)
+        {
+            fImp = new Font("Impact", 16f * U, FontStyle.Regular, GraphicsUnit.Pixel);
+            fImpS = new Font("Impact", 14f * U, FontStyle.Regular, GraphicsUnit.Pixel);
+            fTitle.Dispose(); fTitle = new Font("Impact", 24f * U, FontStyle.Regular, GraphicsUnit.Pixel);
+            fDay.Dispose(); fDay = new Font("Impact", 13f * U, FontStyle.Regular, GraphicsUnit.Pixel);
+            fDayBold.Dispose(); fDayBold = new Font("Impact", 13f * U, FontStyle.Regular, GraphicsUnit.Pixel);
+        }
         fontKey = key;
     }
 
     void DisposeFonts()
     {
-        foreach (var f in new[] { fLabel, fValue, fHead, fSmall, fTitle, fClock, fClockSub, fDay, fDayBold }) if (f != null) f.Dispose();
-        fLabel = fValue = fHead = fSmall = fTitle = fClock = fClockSub = fDay = fDayBold = null;
+        foreach (var f in new[] { fLabel, fValue, fHead, fSmall, fTitle, fClock, fClockSub, fDay, fDayBold, fImp, fImpS }) if (f != null) f.Dispose();
+        fLabel = fValue = fHead = fSmall = fTitle = fClock = fClockSub = fDay = fDayBold = fImp = fImpS = null;
         fontKey = null;
     }
 
@@ -2134,7 +2183,7 @@ class Painter : IDisposable
         int alpha = (int)Math.Round(c.Opacity * 2.55);
         float cardH = DrawCardH > 0 ? DrawCardH : CardH;
         var card = new RectangleF(Margin, Margin, CardW, cardH);
-        float rad = Math.Min(card.Height / 2, 16 * U * c.Round / 100f);
+        float rad = Th.Sig ? 0 : Math.Min(card.Height / 2, 16 * U * c.Round / 100f);
         var size = target.VisibleClipBounds;
         int lw = (int)Math.Ceiling(size.Width), lh = (int)Math.Ceiling(size.Height);
 
@@ -2176,6 +2225,7 @@ class Painter : IDisposable
         var bg = crisp ? Th.Bg : Color.FromArgb(Math.Max(1, alpha), Th.Bg); // alpha ≥ 1 so the whole card still catches clicks
         Draw.Fill(g, card, rad, bg);
         if (c.Border && alpha > 0) Draw.Stroke(g, card, rad, Th.Line, 1);
+        if (Th.Sig) Draw.Fill(g, new RectangleF(card.X, card.Y, card.Width, 5 * U), 0, Th.Accent); // the orange rule across the top
 
         var state = g.Save();
         using (var clip = Draw.Round(card, rad)) g.SetClip(clip);
@@ -2236,9 +2286,11 @@ class Painter : IDisposable
             case 1:
             {
                 float ty = y + it.H - 16 * U;
-                var hsz = g.MeasureString(it.Label, fHead, PointF.Empty, Typo);
-                brush.Color = it.Today || it.Picked ? Th.Accent : Th.Sub;
-                g.DrawString(it.Label, fHead, brush, x0, ty, Typo);
+                var hf = Sig ? fImp : fHead;
+                if (Sig) ty -= 3 * U;
+                var hsz = g.MeasureString(it.Label, hf, PointF.Empty, Typo);
+                brush.Color = it.Today || it.Picked ? Th.Accent : Sig ? Th.Text : Th.Sub;
+                g.DrawString(it.Label, hf, brush, x0, ty, Typo);
                 if (!string.IsNullOrEmpty(it.Sub))
                 {
                     var ssz = g.MeasureString(it.Sub, fSmall, PointF.Empty, Typo);
@@ -2257,7 +2309,7 @@ class Painter : IDisposable
                             ruleEnd = ix - 6 * U;
                         }
                     }
-                    using (var p = new Pen(Th.Line, 1)) // a hairline between the heading and the date, like a ruled diary
+                    using (var p = new Pen(Sig ? Th.Text : Th.Line, Sig ? 2 : 1)) // a hairline between the heading and the date, like a ruled diary
                         g.DrawLine(p, x0 + hsz.Width + 8 * U, ty + hsz.Height / 2, ruleEnd, ty + hsz.Height / 2);
                 }
                 break;
@@ -2266,7 +2318,7 @@ class Painter : IDisposable
             {
                 float sw = Status(g, it, x1, y, 22 * U);
                 brush.Color = Th.Text;
-                g.DrawString(it.Label, fTitle, brush, new RectangleF(x0, y, Math.Max(1, x1 - x0 - sw - 8 * U), 22 * U), Trim);
+                g.DrawString(Sig ? it.Label.ToUpper() : it.Label, fTitle, brush, new RectangleF(x0, y + (Sig ? 2 * U : 0), Math.Max(1, x1 - x0 - sw - 8 * U), Sig ? 30 * U : 22 * U), Trim);
                 break;
             }
             case 5:
@@ -2316,11 +2368,15 @@ class Painter : IDisposable
         float lineH = LineH, lx;
         var col = Hue.Of(r.Ev);
         int a = r.Dim ? 100 : 255;
+        bool blk = Sig && r.Now && c.Marker != 2; // the event happening now becomes a solid accent block
+        var bc = blk ? Th.Ink : col;
+        var fv = Sig ? fImpS : fValue;
         var rowRect = new RectangleF(x0 - 6 * U, y - 1 * U, x1 - x0 + 12 * U, r.H - Gap + 2 * U);
-        if (r.Now && c.Marker != 2)
-            Draw.Fill(g, rowRect, 8 * U, Color.FromArgb(Th.Light ? 14 : 22, col));
+        if (blk) Draw.Fill(g, rowRect, 0, Th.Accent);
+        else if (r.Now && c.Marker != 2)
+            Draw.Fill(g, rowRect, Rd(8 * U), Color.FromArgb(Th.Light ? 14 : 22, col));
         if (Hover == r.Ev && HoverA > 0.01f)
-            Draw.Fill(g, rowRect, 7 * U, Color.FromArgb((int)(HoverA * (Th.Light ? 16 : 22)), Th.Light ? Color.Black : Color.White));
+            Draw.Fill(g, rowRect, Rd(7 * U), Color.FromArgb((int)(HoverA * (Th.Light ? 16 : 22)), Th.Light ? Color.Black : Color.White));
         float barH = lineH - 6 * U + (r.Sub != null ? SubH : 0);
         switch (c.Marker)
         {
@@ -2334,48 +2390,48 @@ class Painter : IDisposable
                 break;
             }
             case 2: // tinted card
-                Draw.Fill(g, rowRect, 7 * U, Color.FromArgb(r.Dim ? 16 : 38, col));
-                Draw.Fill(g, new RectangleF(rowRect.X, rowRect.Y + 4 * U, 3 * U, rowRect.Height - 8 * U), 1.5f * U, Color.FromArgb(a, col));
+                Draw.Fill(g, rowRect, Rd(7 * U), Color.FromArgb(r.Dim ? 16 : 38, col));
+                Draw.Fill(g, new RectangleF(rowRect.X, rowRect.Y + 4 * U, 3 * U, rowRect.Height - 8 * U), Rd(1.5f * U), Color.FromArgb(a, col));
                 lx = x0 + 6 * U;
                 break;
             case 3: // none
                 lx = x0;
                 break;
             default: // bar
-                if (r.Ev.Also == null) Draw.Fill(g, new RectangleF(x0, y + 3 * U, 4 * U, barH), 2 * U, Color.FromArgb(a, col));
+                if (r.Ev.Also == null) Draw.Fill(g, new RectangleF(x0, y + 3 * U, 4 * U, barH), Rd(2 * U), Color.FromArgb(a, bc));
                 else // one segment per calendar
                 {
                     int n = 1 + r.Ev.Also.Count;
                     float seg = (barH - (n - 1) * 2 * U) / n;
                     for (int k = 0; k < n; k++)
-                        Draw.Fill(g, new RectangleF(x0, y + 3 * U + k * (seg + 2 * U), 4 * U, seg), 2 * U, Color.FromArgb(a, k == 0 ? col : r.Ev.Also[k - 1]));
+                        Draw.Fill(g, new RectangleF(x0, y + 3 * U + k * (seg + 2 * U), 4 * U, seg), Rd(2 * U), Color.FromArgb(a, k == 0 ? bc : r.Ev.Also[k - 1]));
                 }
                 lx = x0 + 13 * U;
                 break;
         }
 
-        var vsz = g.MeasureString(r.Value ?? "", fValue, PointF.Empty, Typo);
-        brush.Color = r.Now || r.Soon ? (c.Marker == 3 ? Th.Accent : col) : r.Dim ? Color.FromArgb(150, Th.Sub) : Th.Text;
-        g.DrawString(r.Value ?? "", fValue, brush, x1 - vsz.Width, y + (lineH - vsz.Height) / 2, Typo);
-        brush.Color = Color.FromArgb(r.Dim ? 140 : 240, Th.Text);
+        var vsz = g.MeasureString(r.Value ?? "", fv, PointF.Empty, Typo);
+        brush.Color = blk ? Th.Ink : r.Now || r.Soon ? (c.Marker == 3 ? Th.Accent : col) : r.Dim ? Color.FromArgb(150, Th.Sub) : Th.Text;
+        g.DrawString(Sig && r.Value != null ? r.Value.ToUpper() : r.Value ?? "", fv, brush, x1 - vsz.Width, y + (lineH - vsz.Height) / 2, Typo);
+        brush.Color = blk ? Th.Ink : Color.FromArgb(r.Dim ? 140 : 240, Th.Text);
         g.DrawString(r.Label, r.Now ? fValue : fLabel, brush, new RectangleF(lx, y, Math.Max(1, x1 - vsz.Width - 10 * U - lx), lineH), Trim);
 
         float yy = y + lineH;
         if (r.Sub != null)
         {
-            brush.Color = Color.FromArgb(r.Dim ? 130 : 255, Th.Sub);
+            brush.Color = blk ? Th.Ink : Color.FromArgb(r.Dim ? 130 : 255, Th.Sub);
             g.DrawString(r.Sub, fSmall, brush, new RectangleF(lx, yy - 4 * U, Math.Max(1, x1 - lx), SubH), Trim);
             yy += SubH;
         }
         if (r.Now && c.ProgressBars)
         {
             var tr = new RectangleF(lx, yy + 1 * U, x1 - lx, 5 * U);
-            Draw.Fill(g, tr, tr.Height / 2, Th.Track);
+            Draw.Fill(g, tr, Rd(tr.Height / 2), Th.Track);
             float fw = (float)(tr.Width * Math.Max(0, Math.Min(1, r.Frac)));
             if (fw >= 1)
             {
                 var fr = new RectangleF(tr.X, tr.Y, Math.Max(fw, tr.Height), tr.Height);
-                Draw.Fill(g, fr, tr.Height / 2, col);
+                Draw.Fill(g, fr, Rd(tr.Height / 2), bc);
                 if (Shimmer >= 0 && Shimmer <= 1) // a glint that runs along the bar once a minute
                 {
                     float bw = 36 * U, cx = fr.X - bw + (fr.Width + bw * 2) * Shimmer;
@@ -2417,7 +2473,8 @@ class Painter : IDisposable
             ? (ViewOffset == 0 ? "This week" : ViewOffset == 1 ? "Next week" : ViewOffset == -1 ? "Last week" : "Week of " + anchor.ToString("d MMM"))
             : anchor.Year == DateTime.Today.Year ? anchor.ToString("MMMM") : anchor.ToString("MMMM yyyy");
         brush.Color = ViewOffset == 0 ? Th.Text : Th.Accent;
-        g.DrawString(label, fValue, brush, new RectangleF(x0, y, x1 - x0 - 90 * U, 18 * U), Trim);
+        if (Sig) g.DrawString(label.ToUpper(), fImp, brush, new RectangleF(x0, y - 3 * U, x1 - x0 - 90 * U, 22 * U), Trim);
+        else g.DrawString(label, fValue, brush, new RectangleF(x0, y, x1 - x0 - 90 * U, 18 * U), Trim);
 
         float bw = 26 * U, bh = 24 * U, by = y - 2 * U;
         NavNext = new RectangleF(x1 - bw, by, bw, bh);
@@ -2427,13 +2484,15 @@ class Painter : IDisposable
         {
             float tw = g.MeasureString("Today", fSmall, PointF.Empty, Typo).Width + 14 * U;
             NavToday = new RectangleF(NavPrev.X - tw - 6 * U, by + 1 * U, tw, bh - 2 * U);
-            Draw.Fill(g, NavToday, NavToday.Height / 2, Color.FromArgb(HoverNav == 2 ? 70 : 40, Th.Accent));
-            brush.Color = Th.Accent;
+            Draw.Fill(g, NavToday, Rd(NavToday.Height / 2), Th.Sig ? (HoverNav == 2 ? Th.Accent : Color.FromArgb(0)) : Color.FromArgb(HoverNav == 2 ? 70 : 40, Th.Accent));
+            if (Th.Sig) Draw.Stroke(g, NavToday, 0, Th.Accent, 1.5f);
+            brush.Color = Th.Sig && HoverNav == 2 ? Th.Ink : Th.Accent;
             g.DrawString("Today", fSmall, brush, NavToday, Center);
         }
         var hover = Color.FromArgb(Th.Light ? 16 : 24, Th.Text);
-        Draw.Fill(g, NavPrev, 8 * U, HoverNav == -1 ? hover : Color.FromArgb(Th.Light ? 7 : 12, Th.Text));
-        Draw.Fill(g, NavNext, 8 * U, HoverNav == 1 ? hover : Color.FromArgb(Th.Light ? 7 : 12, Th.Text));
+        Draw.Fill(g, NavPrev, Rd(8 * U), HoverNav == -1 ? hover : Color.FromArgb(Th.Light ? 7 : 12, Th.Text));
+        Draw.Fill(g, NavNext, Rd(8 * U), HoverNav == 1 ? hover : Color.FromArgb(Th.Light ? 7 : 12, Th.Text));
+        if (Th.Sig) { Draw.Stroke(g, NavPrev, 0, Th.Text, 1); Draw.Stroke(g, NavNext, 0, Th.Text, 1); }
         using (var p = new Pen(Th.Sub, 1.6f * U) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
         {
             float s = 4 * U;
@@ -2469,10 +2528,10 @@ class Painter : IDisposable
             var dow = (DayOfWeek)(((int)fdw + i) % 7);
             float cx0 = x0 + wn + cw * i;
             if (c.ShadeWeekends && (dow == DayOfWeek.Saturday || dow == DayOfWeek.Sunday))
-                Draw.Fill(g, new RectangleF(cx0 + 2 * U, y - 2 * U, cw - 4 * U, 22 * U + rh * weeks + 2 * U), 7 * U, Color.FromArgb(Th.Light ? 9 : 10, Th.Text));
+                Draw.Fill(g, new RectangleF(cx0 + 2 * U, y - 2 * U, cw - 4 * U, 22 * U + rh * weeks + 2 * U), Rd(7 * U), Color.FromArgb(Th.Light ? 9 : 10, Th.Text));
             var name = dtf.GetShortestDayName(dow);
             brush.Color = Color.FromArgb(215, Th.Sub);
-            g.DrawString(name.Substring(0, Math.Min(2, name.Length)), fHead, brush, new RectangleF(cx0, y, cw, 14 * U), Center);
+            g.DrawString(name.Substring(0, Math.Min(2, name.Length)).ToUpper(), fHead, brush, new RectangleF(cx0, y, cw, 14 * U), Center);
         }
         if (wn > 0)
         {
@@ -2497,8 +2556,14 @@ class Painter : IDisposable
                 var cell = new RectangleF(cx - cw / 2 + 1 * U, cy - 10 * U, cw - 2 * U, rh - 1 * U);
                 DayHits.Add(new KeyValuePair<RectangleF, DateTime>(cell, day));
                 if (HoverDay.HasValue && HoverDay.Value == day && !isToday)
-                    Draw.Fill(g, cell, 6 * U, Color.FromArgb(Th.Light ? 14 : 20, Th.Text));
-                if (isToday || picked)
+                    Draw.Fill(g, cell, Rd(6 * U), Color.FromArgb(Th.Light ? 14 : 20, Th.Text));
+                if (Th.Sig && (isToday || picked))
+                {
+                    var blockR = new RectangleF(cx - cw / 2 + 2 * U, cy - 11 * U, cw - 4 * U, rh - 2 * U);
+                    if (isToday) Draw.Fill(g, blockR, 0, Th.Accent);
+                    if (picked) Draw.Stroke(g, blockR, 0, Th.Text, 2 * U);
+                }
+                else if (isToday || picked)
                 {
                     // Centre the circle on the digits as they're actually drawn: text layout pads the box by a
                     // font-dependent amount, so the box's centre isn't where the glyphs land.
@@ -2519,7 +2584,7 @@ class Painter : IDisposable
                     }
                 }
                 bool accentLight = Th.Accent.GetBrightness() > 0.7f;
-                brush.Color = isToday ? (accentLight ? Color.FromArgb(20, 20, 24) : Color.White) : !inMonth ? Color.FromArgb(70, Th.Sub) : day < today ? Th.Sub : Th.Text;
+                brush.Color = isToday ? (Th.Sig ? Th.Ink : accentLight ? Color.FromArgb(20, 20, 24) : Color.White) : !inMonth ? Color.FromArgb(70, Th.Sub) : day < today ? Th.Sub : Th.Text;
                 g.DrawString(day.Day.ToString(), isToday ? fDayBold : fDay, brush, new RectangleF(cx - cw / 2, cy - 9 * U, cw, 18 * U), Center);
                 var wx = c.ShowWeather && cw >= 30 * U ? Wx.For(day) : null; // the day's weather, small, in the corner of the cell
                 if (wx != null) Wx.Icon(g, wx.Code, new RectangleF(cx + cw / 2 - 12 * U, cy - 10 * U, 9 * U, 9 * U), inMonth && day >= today ? 230 : 100);
@@ -2530,7 +2595,10 @@ class Painter : IDisposable
                     float dr = 1.7f * U, gap = 5 * U, dx = cx - (n - 1) * gap / 2;
                     for (int k = 0; k < n; k++)
                         using (var b = new SolidBrush(Color.FromArgb(inMonth && day >= today ? 255 : 110, cols[k])))
-                            g.FillEllipse(b, dx + k * gap - dr, cy + 10 * U - dr, dr * 2, dr * 2);
+                        {
+                            if (Th.Sig) g.FillRectangle(b, dx + k * gap - dr, cy + 10 * U - dr, dr * 2, dr * 2);
+                            else g.FillEllipse(b, dx + k * gap - dr, cy + 10 * U - dr, dr * 2, dr * 2);
+                        }
                 }
             }
         }
@@ -2895,6 +2963,462 @@ class WidgetForm : Form
             if (Layer == 0) SetWindowPos(Handle, new IntPtr(1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);       // bottom of the pile
             else if (Layer == 2) SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10); // stay on top
         }
+    }
+}
+
+// ======================================================================= Main window
+// The calendar in full: month, week or agenda, with the selected day's events beside it. Opened from the tray icon.
+// Drawn in the Signal style (Impact headings, square cells, one accent block) whatever the widget's theme.
+class MainForm : Form
+{
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+
+    readonly CalApp app;
+    Settings c { get { return app.Cfg; } }
+    int view;                       // 0 month, 1 week, 2 agenda
+    DateTime sel = DateTime.Today;  // the selected day; the month or week on show follows it
+    List<CalEvent> evs = new List<CalEvent>();
+    DateTime evFrom, evTo;
+    int evRev = -1;
+    float scrollRail, scrollAgenda, maxRail, maxAgenda;
+    float S = 1;
+    Theme th = Theme.All[0];
+    string capKey;
+    RectangleF railR, mainR;
+    readonly List<KeyValuePair<RectangleF, Action>> hits = new List<KeyValuePair<RectangleF, Action>>();
+    readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
+    readonly SolidBrush br = new SolidBrush(Color.White);
+    static readonly StringFormat Fl = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center };
+    static readonly StringFormat Fr = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
+    static readonly StringFormat Fc = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+
+    public MainForm(CalApp app)
+    {
+        this.app = app;
+        Text = "Kinetik Calendar";
+        Icon = app.AppIcon;
+        AutoScaleMode = AutoScaleMode.None;
+        StartPosition = FormStartPosition.CenterScreen;
+        S = DeviceDpi / 96f;
+        ClientSize = new Size((int)(1240 * S), (int)(800 * S));
+        MinimumSize = new Size((int)(940 * S), (int)(620 * S));
+        DoubleBuffered = true;
+        ResizeRedraw = true;
+        KeyPreview = true;
+    }
+
+    public int View { set { view = value; Invalidate(); } }
+    public void Reload() { evRev = -1; Invalidate(); }
+
+    public void Shot(string path) { using (var b = new Bitmap(ClientSize.Width, ClientSize.Height)) { DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(path, System.Drawing.Imaging.ImageFormat.Png); } }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { foreach (var f in fonts.Values) f.Dispose(); fonts.Clear(); br.Dispose(); }
+        base.Dispose(disposing);
+    }
+
+    // ---- data
+    void LoadEvents(DateTime from, DateTime to)
+    {
+        if (evRev == c.Rev && from == evFrom && to == evTo) return;
+        evFrom = from; evTo = to; evRev = c.Rev;
+        var all = new List<CalEvent>();
+        foreach (var f in c.Feeds) { var p = f.Parsed; if (f.On && p != null) all.AddRange(Ics.Expand(p, f, from, to)); }
+        var cc = Cats.Parse(c.CategoryColors);
+        foreach (var e in all) { Color ch; if (e.Own == null && e.Category != null && cc.TryGetValue(e.Category, out ch)) e.Own = ch; }
+        if (c.MergeDupes)
+        {
+            var seen = new HashSet<string>();
+            all = all.Where(e => seen.Add(e.Title + "\u0001" + e.Start.Ticks + "\u0001" + e.End.Ticks)).ToList();
+        }
+        evs = all;
+    }
+
+    List<CalEvent> On(DateTime day)
+    {
+        var next = day.AddDays(1);
+        return evs.Where(e => e.Start < next && (e.End > day || (e.End == e.Start && e.Start >= day)))
+                  .OrderBy(e => e.AllDay ? 0 : 1).ThenBy(e => e.Start < day ? day : e.Start).ThenBy(e => e.Title).ToList();
+    }
+
+    DateTime WeekStart(DateTime d) { return d.Date.AddDays(-(((int)d.DayOfWeek - (int)c.FirstDow + 7) % 7)); }
+
+    string Time(DateTime t)
+    {
+        if (c.Use24h) return t.ToString("HH:mm");
+        return t.ToString(t.Minute == 0 ? "h tt" : "h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
+    }
+
+    static string Span(TimeSpan d)
+    {
+        int m = (int)Math.Round(d.TotalMinutes);
+        return m < 60 ? m + " min" : m % 60 == 0 ? (m / 60) + "h" : (m / 60) + "h " + (m % 60) + "m";
+    }
+
+    // ---- fonts and text
+    string Fam { get { return c.FontName != "" && Draw.Has(c.FontName) ? c.FontName : Draw.Family; } }
+
+    Font F(float px, bool bold = false, bool imp = false)
+    {
+        var fam = imp && Draw.Has("Impact") ? "Impact" : Fam;
+        var key = fam + "|" + (int)Math.Round(px * S) + "|" + (bold && !imp);
+        Font f;
+        if (!fonts.TryGetValue(key, out f)) fonts[key] = f = new Font(fam, px * S, bold && !imp ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+        return f;
+    }
+
+    void Txt(Graphics g, string s, Font f, Color col, RectangleF r, StringFormat fmt)
+    {
+        if (string.IsNullOrEmpty(s)) return;
+        br.Color = col;
+        g.DrawString(s, f, br, r, fmt);
+    }
+
+    void Box(Graphics g, RectangleF r, Color col) { if (col.A > 0) { br.Color = col; g.FillRectangle(br, r); } }
+
+    void Rule(Graphics g, float x0, float x1, float y, Color col, float w)
+    {
+        br.Color = col; g.FillRectangle(br, x0, y, x1 - x0, w);
+    }
+
+    void Outline(Graphics g, RectangleF r, Color col, float w)
+    {
+        using (var p = new Pen(col, w)) { p.Alignment = PenAlignment.Inset; g.DrawRectangle(p, r.X, r.Y, r.Width, r.Height); }
+    }
+
+    RectangleF R(float x, float y, float w, float h) { return new RectangleF(x * S, y * S, w * S, h * S); }
+
+    void Hit(RectangleF r, Action a) { hits.Add(new KeyValuePair<RectangleF, Action>(r, a)); }
+
+    // ---- painting
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        S = DeviceDpi / 96f;
+        th = Theme.Resolve(c);
+        ApplyCaption();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        g.Clear(th.Bg);
+        hits.Clear();
+        float W = ClientSize.Width, H = ClientSize.Height;
+        float navW = 220 * S, railW = Math.Min(340 * S, Math.Max(280 * S, W * 0.27f));
+        mainR = new RectangleF(navW + 24 * S, 0, W - navW - railW - 48 * S, H);
+        railR = new RectangleF(W - railW, 0, railW, H);
+
+        // the days the data has to cover: the grid, or 30 days of agenda, or the rail's two weeks
+        var gridStart = view == 1 ? WeekStart(sel) : Painter.GridStart(sel, c.FirstDow);
+        var from = gridStart < DateTime.Today ? gridStart : DateTime.Today;
+        var to = gridStart.AddDays(view == 2 ? 40 : 42);
+        var far = sel.AddDays(view == 2 ? 40 : 15);
+        if (gridStart > sel) from = sel < from ? sel : from;
+        if (far > to) to = far;
+        if (sel < from) from = sel;
+        LoadEvents(from.Date, to.Date.AddDays(1));
+
+        PaintNav(g, navW, H);
+        Box(g, new RectangleF(navW - 1, 0, 1, H), th.Line);
+        Box(g, new RectangleF(railR.X, 0, 1, H), th.Line);
+        PaintMain(g);
+        PaintRail(g);
+    }
+
+    void ApplyCaption()
+    {
+        var key = th.Name + th.Bg.ToArgb();
+        if (capKey == key || !IsHandleCreated) return;
+        capKey = key;
+        try
+        {
+            int dark = th.Light ? 0 : 1, cap = th.Bg.R | (th.Bg.G << 8) | (th.Bg.B << 16), txt = th.Text.R | (th.Text.G << 8) | (th.Text.B << 16);
+            DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+            DwmSetWindowAttribute(Handle, 35, ref cap, 4);
+            DwmSetWindowAttribute(Handle, 36, ref txt, 4);
+            DwmSetWindowAttribute(Handle, 34, ref cap, 4);
+        }
+        catch { }
+    }
+
+    void NavRow(Graphics g, float y, string label, bool on, Action click, string right = null, Color? swatch = null, bool dim = false)
+    {
+        var r = new RectangleF(12 * S, y, 196 * S, 32 * S);
+        if (on) Box(g, r, th.Accent);
+        float tx = r.X + 10 * S;
+        if (swatch.HasValue) { Box(g, new RectangleF(tx, y + 11.5f * S, 9 * S, 9 * S), dim ? Color.FromArgb(90, swatch.Value) : swatch.Value); tx += 18 * S; }
+        var col = on ? th.Ink : dim ? Color.FromArgb(120, th.Text) : th.Text;
+        Txt(g, label, F(14, on), col, new RectangleF(tx, y, r.Right - tx - 36 * S, r.Height), Fl);
+        if (right != null) Txt(g, right, F(13, on), on ? th.Ink : th.Sub, new RectangleF(r.Right - 40 * S, y, 30 * S, r.Height), Fr);
+        if (click != null) Hit(r, click);
+    }
+
+    void PaintNav(Graphics g, float navW, float H)
+    {
+        Box(g, R(20, 18, 26, 26), th.Accent);
+        Txt(g, "K", F(18, false, true), th.Ink, R(20, 18, 26, 27), Fc);
+        Txt(g, "KINETIK CALENDAR", F(13, true), th.Text, R(56, 16, 150, 18), Fl);
+        Txt(g, "v" + Program.Version, F(11), th.Sub, R(56, 32, 150, 14), Fl);
+
+        float y = 66 * S;
+        Txt(g, "Views", F(13), th.Sub, new RectangleF(22 * S, y, 180 * S, 24 * S), Fl); y += 26 * S;
+        string[] names = { "Month", "Week", "Agenda" };
+        for (int i = 0; i < 3; i++) { int v = i; NavRow(g, y, names[i], view == i, () => { view = v; scrollAgenda = 0; Invalidate(); }); y += 33 * S; }
+        y += 14 * S;
+        Txt(g, "Calendars", F(13), th.Sub, new RectangleF(22 * S, y, 180 * S, 24 * S), Fl); y += 26 * S;
+        foreach (var f in c.Feeds)
+        {
+            if (y > H - 130 * S) break;
+            var feed = f;
+            NavRow(g, y, string.IsNullOrEmpty(f.Name) ? Feed.KindTitle(f.Kind) : f.Name, false, () => app.OpenSettings("Calendars"), f.Failed ? "!" : null, f.Color, !f.On);
+            y += 31 * S;
+        }
+        Box(g, new RectangleF(12 * S, H - 112 * S, 196 * S, 1), th.Line);
+        NavRow(g, H - 104 * S, "Sync now", false, () => app.Sync(), app.Syncing ? "…" : null);
+        NavRow(g, H - 72 * S, "Settings", false, () => app.OpenSettings(null));
+        NavRow(g, H - 40 * S, "Add calendar…", false, () => app.OpenSettings("Calendars"));
+    }
+
+    string Title()
+    {
+        if (view == 1) { var s0 = WeekStart(sel); return ("Week of " + s0.ToString("d MMM")).ToUpper(); }
+        if (view == 2) return "NEXT 30 DAYS";
+        return sel.ToString("MMMM yyyy").ToUpper();
+    }
+
+    void Step(int dir)
+    {
+        sel = view == 0 ? sel.AddMonths(dir) : sel.AddDays(7 * dir);
+        scrollRail = scrollAgenda = 0;
+        Invalidate();
+    }
+
+    void PaintMain(Graphics g)
+    {
+        float x0 = mainR.X, x1 = mainR.Right, S_ = S;
+        Txt(g, sel.Day.ToString(), F(104, false, true), th.Text, new RectangleF(x0 - 4 * S_, -6 * S_, 150 * S_, 118 * S_), Fl);
+        float numW = g.MeasureString(sel.Day.ToString(), F(104, false, true), PointF.Empty, StringFormat.GenericTypographic).Width + 10 * S_;
+        float tx = x0 + numW + 8 * S_;
+        string[] vn = { "MONTH", "WEEK", "AGENDA" };
+        Txt(g, "0" + (view + 1) + " / " + vn[view], F(11, true), th.Accent, new RectangleF(tx, 46 * S_, 200 * S_, 16 * S_), Fl);
+        Txt(g, Title(), F(34, false, true), th.Text, new RectangleF(tx, 60 * S_, Math.Max(100, x1 - tx - 230 * S_), 46 * S_), Fl);
+
+        // previous / today / next
+        float by = 70 * S_, bh = 32 * S_;
+        var next = new RectangleF(x1 - 34 * S_, by, 34 * S_, bh);
+        var todayB = new RectangleF(next.X - 76 * S_, by, 70 * S_, bh);
+        var prev = new RectangleF(todayB.X - 40 * S_, by, 34 * S_, bh);
+        foreach (var b in new[] { prev, next }) Outline(g, b, th.Text, 1);
+        Outline(g, todayB, th.Accent, 1.5f);
+        Txt(g, "‹", F(18, true), th.Text, prev, Fc); Txt(g, "›", F(18, true), th.Text, next, Fc);
+        Txt(g, "Today", F(13, true), th.Accent, todayB, Fc);
+        Hit(prev, () => Step(-1)); Hit(next, () => Step(1)); Hit(todayB, () => { sel = DateTime.Today; scrollRail = scrollAgenda = 0; Invalidate(); });
+
+        Rule(g, x0, x1, 112 * S_, th.Text, 5 * S_);
+
+        // view switch
+        float sx = x0, sy = 128 * S_;
+        for (int i = 0; i < 3; i++)
+        {
+            var r = new RectangleF(sx, sy, 84 * S_, 28 * S_);
+            int v = i;
+            if (view == i) Box(g, r, th.Text);
+            Outline(g, r, th.Text, 1);
+            Txt(g, vn[i], F(11.5f, true), view == i ? th.Bg : th.Text, r, Fc);
+            Hit(r, () => { view = v; scrollAgenda = 0; Invalidate(); });
+            sx += 83 * S_;
+        }
+
+        var area = new RectangleF(x0, 168 * S_, x1 - x0, ClientSize.Height - 168 * S_ - 18 * S_);
+        if (view == 2) maxAgenda = DayList(g, area, sel, 30, scrollAgenda, false);
+        else Grid(g, area);
+    }
+
+    void Grid(Graphics g, RectangleF a)
+    {
+        bool week = view == 1;
+        var start = week ? WeekStart(sel) : Painter.GridStart(sel, c.FirstDow);
+        int weeks = week ? 1 : (int)Math.Ceiling(((new DateTime(sel.Year, sel.Month, 1) - start).Days + DateTime.DaysInMonth(sel.Year, sel.Month)) / 7.0);
+        float hd = 26 * S, cw = a.Width / 7, rh = (a.Height - hd) / weeks;
+        var today = DateTime.Today;
+        Rule(g, a.X, a.Right, a.Y, th.Text, 1);
+        var dtf = CultureInfo.CurrentCulture.DateTimeFormat;
+        for (int i = 0; i < 7; i++)
+        {
+            var dow = (DayOfWeek)(((int)c.FirstDow + i) % 7);
+            Txt(g, dtf.GetAbbreviatedDayName(dow).ToUpper(), F(11, true), th.Sub, new RectangleF(a.X + cw * i + 8 * S, a.Y, cw - 8 * S, hd), Fl);
+        }
+        var clip = g.Save();
+        g.SetClip(new RectangleF(a.X, a.Y, a.Width + 1, a.Height + 1));
+        for (int w = 0; w < weeks; w++)
+            for (int i = 0; i < 7; i++)
+            {
+                var day = start.AddDays(w * 7 + i);
+                var cell = new RectangleF(a.X + cw * i, a.Y + hd + rh * w, cw, rh);
+                bool isToday = day == today, inMonth = week || day.Month == sel.Month, weekend = day.DayOfWeek == DayOfWeek.Saturday || day.DayOfWeek == DayOfWeek.Sunday;
+                if (isToday) Box(g, cell, th.Accent);
+                else if (weekend && c.ShadeWeekends) Box(g, cell, Color.FromArgb(th.Light ? 14 : 12, th.Text));
+                Box(g, new RectangleF(cell.Right - 1, cell.Y, 1, cell.Height), th.Line);
+                Box(g, new RectangleF(cell.X, cell.Bottom - 1, cell.Width, 1), th.Line);
+                var ink = isToday ? th.Ink : th.Text;
+                var list = On(day);
+                Txt(g, day.Day.ToString(), F(20, false, true), inMonth ? ink : Color.FromArgb(90, th.Sub), new RectangleF(cell.X + 7 * S, cell.Y + 3 * S, 60 * S, 28 * S), Fl);
+                if (list.Count > 0) Txt(g, list.Count.ToString(), F(11), isToday ? th.Ink : th.Sub, new RectangleF(cell.X, cell.Y + 6 * S, cell.Width - 7 * S, 16 * S), Fr);
+                float cy = cell.Y + 32 * S, chH = 17 * S;
+                int fit = Math.Max(0, (int)((cell.Bottom - cy - 3 * S) / (chH + 2 * S)));
+                int shown = list.Count <= fit ? list.Count : Math.Max(0, fit - 1);
+                for (int k = 0; k < shown; k++)
+                {
+                    var ev = list[k];
+                    var col = Hue.Of(ev);
+                    var chip = new RectangleF(cell.X + 5 * S, cy, cell.Width - 11 * S, chH);
+                    Box(g, chip, isToday ? Color.FromArgb(46, th.Ink) : Color.FromArgb(th.Light ? 34 : 40, col));
+                    Box(g, new RectangleF(chip.X, chip.Y, 3 * S, chip.Height), isToday ? th.Ink : col);
+                    var label = week && !ev.AllDay && ev.Start >= day ? Time(ev.Start) + "  " + ev.Title : ev.Title;
+                    Txt(g, label, F(11), ink, new RectangleF(chip.X + 7 * S, chip.Y, chip.Width - 9 * S, chip.Height), Fl);
+                    Hit(chip, () => OpenEvent(ev, day));
+                    cy += chH + 2 * S;
+                }
+                if (shown < list.Count) Txt(g, "+" + (list.Count - shown) + " more", F(10.5f), isToday ? th.Ink : th.Sub, new RectangleF(cell.X + 8 * S, cy, cell.Width - 10 * S, chH), Fl);
+                if (day == sel) Outline(g, new RectangleF(cell.X, cell.Y, cell.Width, cell.Height), th.Text, 3 * S);
+                var d2 = day;
+                Hit(cell, () => { sel = d2; scrollRail = 0; Invalidate(); });
+            }
+        g.Restore(clip);
+        // the cell hits were added before the chips' own, so chips must win: move them to the end
+        var chipHits = hits.Where(h => h.Key.Height <= 17 * S + 0.5f && h.Key.Width < cw).ToList();
+        foreach (var h in chipHits) { hits.Remove(h); hits.Add(h); }
+    }
+
+    void OpenEvent(CalEvent ev, DateTime day)
+    {
+        if (c.ClickOpens) app.OpenWeb(ev.Feed, day);
+    }
+
+    void PaintRail(Graphics g)
+    {
+        var a = new RectangleF(railR.X + 20 * S, 18 * S, railR.Width - 40 * S, ClientSize.Height - 30 * S);
+        Txt(g, sel.ToString("dddd").ToUpper() + " · " + sel.ToString("d MMM").ToUpper(), F(11, true), th.Sub, new RectangleF(a.X, a.Y, a.Width, 16 * S), Fl);
+        float y = a.Y + 24 * S;
+        var now = DateTime.Now;
+        var cur = evs.Where(e => !e.AllDay && e.Start <= now && e.End > now).OrderBy(e => e.End).FirstOrDefault();
+        if (cur != null)
+        {
+            var b = new RectangleF(a.X, y, a.Width, 92 * S);
+            Box(g, b, th.Accent);
+            Box(g, new RectangleF(b.X, b.Y, b.Width, 5 * S), th.Ink);
+            Txt(g, "NOW · " + Span(cur.End - now).ToUpper() + " LEFT", F(10.5f, true), th.Ink, new RectangleF(b.X + 12 * S, b.Y + 10 * S, b.Width - 24 * S, 16 * S), Fl);
+            Txt(g, cur.Title.ToUpper(), F(26, false, true), th.Ink, new RectangleF(b.X + 12 * S, b.Y + 24 * S, b.Width - 24 * S, 34 * S), Fl);
+            Txt(g, Time(cur.Start) + " – " + Time(cur.End) + (string.IsNullOrEmpty(cur.Location) ? "" : " · " + cur.Location), F(12), th.Ink, new RectangleF(b.X + 12 * S, b.Y + 56 * S, b.Width - 24 * S, 16 * S), Fl);
+            var tr = new RectangleF(b.X + 12 * S, b.Bottom - 14 * S, b.Width - 24 * S, 6 * S);
+            Box(g, tr, Color.FromArgb(60, th.Ink));
+            Box(g, new RectangleF(tr.X, tr.Y, tr.Width * (float)Math.Max(0, Math.Min(1, (now - cur.Start).TotalSeconds / Math.Max(1, (cur.End - cur.Start).TotalSeconds))), tr.Height), th.Ink);
+            Hit(b, () => OpenEvent(cur, now.Date));
+            y += 104 * S;
+        }
+        var list = new RectangleF(a.X, y, a.Width, a.Bottom - y);
+        maxRail = DayList(g, list, sel, 14, scrollRail, true);
+    }
+
+    // Days from `first`, each with a Signal-style heading and numbered event rows. Returns how far it can scroll.
+    float DayList(Graphics g, RectangleF a, DateTime first, int days, float scroll, bool rail)
+    {
+        var st = g.Save();
+        g.SetClip(a, CombineMode.Intersect);
+        float y = a.Y - scroll, top = y;
+        var today = DateTime.Today;
+        bool any = false;
+        for (int d = 0; d < days; d++)
+        {
+            var day = first.AddDays(d);
+            var list = On(day);
+            if (list.Count == 0 && d > 0) continue;
+            any = true;
+            int off = (day - today).Days;
+            string name = off == 0 ? "Today" : off == 1 ? "Tomorrow" : off == -1 ? "Yesterday" : day.ToString("dddd");
+            Txt(g, name.ToUpper(), F(21, false, true), off == 0 ? th.Accent : th.Text, new RectangleF(a.X, y, a.Width - 80 * S, 28 * S), Fl);
+            Txt(g, list.Count == 0 ? day.ToString("d MMM") : list.Count + (list.Count == 1 ? " event · " : " events · ") + day.ToString("d MMM"), F(11.5f), th.Sub, new RectangleF(a.X, y, a.Width, 28 * S), Fr);
+            Rule(g, a.X, a.Right, y + 29 * S, th.Text, 2 * S);
+            y += 34 * S;
+            if (list.Count == 0) { Txt(g, "Nothing on", F(12.5f), th.Sub, new RectangleF(a.X, y, a.Width, 26 * S), Fl); y += 32 * S; }
+            int n = 0;
+            foreach (var ev in list)
+            {
+                n++;
+                float rh = 50 * S;
+                var row = new RectangleF(a.X, y, a.Width, rh);
+                bool nowOn = ev.Start <= DateTime.Now && ev.End > DateTime.Now && !ev.AllDay;
+                if (y + rh >= a.Y && y <= a.Bottom)
+                {
+                    var col = Hue.Of(ev);
+                    Txt(g, n.ToString("00"), F(11.5f), th.Sub, new RectangleF(a.X, y + 8 * S, 24 * S, 18 * S), Fl);
+                    Box(g, new RectangleF(a.X + 28 * S, y + 8 * S, 4 * S, rh - 18 * S), col);
+                    string t = ev.AllDay ? "ALL DAY" : ev.Start >= day ? Time(ev.Start).ToUpper() : "ALL DAY";
+                    float tw = Math.Min(a.Width * 0.4f, g.MeasureString(t, F(18, false, true)).Width + 4 * S);
+                    Txt(g, t, F(18, false, true), nowOn ? th.Accent : th.Text, new RectangleF(a.Right - tw, y + 4 * S, tw, 24 * S), Fr);
+                    Txt(g, ev.Title, F(14, true), th.Text, new RectangleF(a.X + 42 * S, y + 4 * S, a.Width - tw - 50 * S, 22 * S), Fl);
+                    var sub = new List<string>();
+                    if (!ev.AllDay && ev.End > ev.Start) sub.Add(Time(ev.Start) + " – " + Time(ev.End));
+                    if (!string.IsNullOrEmpty(ev.Location)) sub.Add(ev.Location);
+                    Txt(g, string.Join(" · ", sub), F(12), th.Sub, new RectangleF(a.X + 42 * S, y + 25 * S, a.Width - 50 * S, 18 * S), Fl);
+                    Box(g, new RectangleF(a.X, y + rh - 1, a.Width, 1), th.Line);
+                    var e2 = ev; var d2 = day;
+                    if (row.IntersectsWith(a)) Hit(RectangleF.Intersect(row, a), () => OpenEvent(e2, d2));
+                }
+                y += rh;
+            }
+            y += 12 * S;
+        }
+        if (!any) Txt(g, "Nothing coming up", F(13), th.Sub, new RectangleF(a.X, a.Y, a.Width, 30 * S), Fl);
+        g.Restore(st);
+        return Math.Max(0, y - top - a.Height);
+    }
+
+    // ---- input
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left) return;
+        for (int i = hits.Count - 1; i >= 0; i--)
+            if (hits[i].Key.Contains(e.Location)) { hits[i].Value(); return; }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        Cursor = hits.Any(h => h.Key.Contains(e.Location)) ? Cursors.Hand : Cursors.Default;
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        float d = -e.Delta / 120f * 60 * S;
+        if (railR.Contains(e.Location)) scrollRail = Math.Max(0, Math.Min(maxRail, scrollRail + d));
+        else if (view == 2) scrollAgenda = Math.Max(0, Math.Min(maxAgenda, scrollAgenda + d));
+        else return;
+        Invalidate();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        switch (e.KeyCode)
+        {
+            case Keys.Left: sel = sel.AddDays(-1); break;
+            case Keys.Right: sel = sel.AddDays(1); break;
+            case Keys.Up: sel = sel.AddDays(-7); break;
+            case Keys.Down: sel = sel.AddDays(7); break;
+            case Keys.PageUp: Step(-1); return;
+            case Keys.PageDown: Step(1); return;
+            case Keys.T: sel = DateTime.Today; break;
+            case Keys.M: view = 0; break;
+            case Keys.W: view = 1; break;
+            case Keys.A: view = 2; break;
+            case Keys.Escape: Close(); return;
+            default: return;
+        }
+        scrollRail = 0;
+        e.Handled = true;
+        Invalidate();
     }
 }
 

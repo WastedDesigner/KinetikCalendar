@@ -461,14 +461,16 @@ namespace KinetikSuite
 
         public const string Key = @"Software\Kinetik Suite";
         public const string Auto = "Match Windows", WindowsAccent = "Windows accent";
-        public static readonly string[] Themes = { Auto, "Graphite", "OLED black", "Midnight", "Nord", "Mocha", "Forest", "Light", "Paper" };
-        public static readonly string[] Accents = { "Sky", "Violet", "Mint", "Amber", "Rose", "Coral", WindowsAccent };
+        public static readonly string[] Themes = { Auto, "Signal Dark", "Signal Light", "Graphite", "OLED black", "Midnight", "Nord", "Mocha", "Forest", "Light", "Paper" };
+        public static readonly string[] Accents = { "Signal", "Sky","Violet", "Mint", "Amber", "Rose", "Coral", WindowsAccent };
 
         static System.Drawing.Color C(int r, int g, int b) { return System.Drawing.Color.FromArgb(r, g, b); }
 
         // name → page, sidebar, card, hover, field, border, text, secondary text
         static readonly Dictionary<string, System.Drawing.Color[]> palettes = new Dictionary<string, System.Drawing.Color[]>
         {
+            { "Signal Dark", new[] { C(13, 14, 15), C(13, 14, 15), C(22, 24, 26), C(30, 33, 35), C(22, 24, 26), C(42, 45, 48), C(244, 241, 234), C(141, 146, 150) } },
+            { "Signal Light", new[] { C(247, 243, 235), C(247, 243, 235), C(255, 253, 248), C(236, 231, 219), C(255, 253, 248), C(217, 211, 197), C(8, 8, 7), C(107, 102, 92) } },
             { "Graphite", new[] { C(17, 17, 19), C(17, 17, 19), C(26, 26, 29), C(34, 34, 38), C(31, 31, 35), C(44, 44, 50), C(236, 236, 240), C(142, 142, 152) } },
             { "OLED black", new[] { C(0, 0, 0), C(0, 0, 0), C(14, 14, 16), C(24, 24, 27), C(20, 20, 23), C(36, 36, 40), C(242, 242, 245), C(136, 136, 146) } },
             { "Midnight", new[] { C(13, 18, 32), C(13, 18, 32), C(21, 28, 46), C(28, 37, 59), C(25, 33, 53), C(39, 50, 76), C(230, 235, 245), C(135, 146, 171) } },
@@ -482,6 +484,7 @@ namespace KinetikSuite
         // name → colour on dark themes, colour on light themes
         static readonly Dictionary<string, System.Drawing.Color[]> accents = new Dictionary<string, System.Drawing.Color[]>
         {
+            { "Signal", new[] { C(255, 90, 0), C(255, 90, 0) } },
             { "Sky", new[] { C(76, 194, 255), C(0, 110, 200) } },
             { "Violet", new[] { C(167, 139, 250), C(110, 70, 230) } },
             { "Mint", new[] { C(52, 211, 153), C(10, 140, 95) } },
@@ -545,7 +548,7 @@ namespace KinetikSuite
             var name = theme == Auto ? (WindowsIsLight() ? "Light" : "Graphite") : theme;
             System.Drawing.Color[] p;
             if (!palettes.TryGetValue(name ?? "", out p)) { name = "Graphite"; p = palettes[name]; }
-            var l = new Look { Name = theme == Auto ? Auto : name, Light = name == "Light" || name == "Paper" };
+            var l = new Look { Name = theme == Auto ? Auto : name, Light = name == "Light" || name == "Paper" || name == "Signal Light" };
             l.Bg = p[0]; l.Nav = p[1]; l.Card = p[2]; l.Hover = p[3]; l.Field = p[4]; l.Border = p[5]; l.Text = p[6]; l.Sub = p[7];
             l.Accent = AccentColour(accent, l.Light);
             l.OnAccent = Luma(l.Accent) > 0.55 ? C(17, 17, 19) : C(255, 255, 255);
