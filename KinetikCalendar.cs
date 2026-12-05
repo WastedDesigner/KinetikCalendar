@@ -28,7 +28,8 @@ using Microsoft.Win32;
 
 static class Program
 {
-    public const string Version = "3.0.0";
+    public const string Version = "3.1.0";
+    public static string StartPage; // --settings --page=Look: open on that page (for screenshots)
     public static string DemoTheme; // --light: demo screenshots in Signal Light
     public static bool Demo; // --demo: made-up calendars, nothing read from or saved to this PC
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -39,6 +40,7 @@ static class Program
         bool created;
         Demo = args.Contains("--demo");
         if (Demo && args.Contains("--light")) DemoTheme = "Signal Light";
+        foreach (var a in args) if (a.StartsWith("--theme=")) DemoTheme = a.Substring(8).Replace('_', ' '); // --theme=Runner_Dark
         using (new Mutex(true, Demo ? @"Local\KinetikCalendarDemo" : @"Local\KinetikCalendar", out created))
         {
             if (!created) return; // already running
@@ -50,6 +52,7 @@ static class Program
             ToolStripManager.Renderer = KinetikSuite.Look.Current.MenuRenderer();
             Backup.KeyName = "KinetikCalendar"; Backup.AppTitle = "Kinetik Calendar";
             if (!Demo) Backup.OfferRestore();
+            foreach (var a in args) if (a.StartsWith("--page=")) StartPage = a.Substring(7);
             var app = new CalApp(args.Contains("--settings"));
             if (args.Contains("--main")) app.OpenMain();
             foreach (var a in args) if (a.StartsWith("--view=")) app.SetMainView(int.Parse(a.Substring(7)));
@@ -58,7 +61,7 @@ static class Program
             {
                 var path = args[shot + 1];
                 var t = new System.Windows.Forms.Timer { Interval = 2500 };
-                t.Tick += (s, e) => { t.Stop(); app.MainShot(path); app.Quit(); };
+                t.Tick += (s, e) => { t.Stop(); if (args.Contains("--settings")) app.SettingsShot(path); else app.MainShot(path); app.Quit(); };
                 t.Start();
             }
             using (new KinetikSuite.Shutdown("KinetikCalendar" + (Demo ? "Demo" : ""), app.Quit))
@@ -253,6 +256,7 @@ class Settings
                 if (k.GetValue("TitleStyle") == null && I(k, "ShowTitle", 1) == 0) s.TitleStyle = 2;
                 if (k.GetValue("ThemeName") == null) s.ThemeName = I(k, "Theme", 0) == 1 ? "Light" : I(k, "Theme", 0) == 2 ? "Auto" : "Midnight";
                 if (k.GetValue("SignalLook") == null) { s.ThemeName = "Signal Dark"; s.Accent = 0; s.BgColor = 0; s.SignalLook = 1; } // 3.0.0: the new look, once
+                if (s.ThemeName != "Auto" && s.ThemeName != "App" && !Theme.All.Any(x => x.Name == s.ThemeName)) s.ThemeName = "Signal Dark"; // 3.1.0: themes cut to Signal and Runner
                 s.SyncMin = Math.Max(5, s.SyncMin);
 
                 using (var fk = k.OpenSubKey("Feeds"))
@@ -346,14 +350,15 @@ class Theme
     public Theme(string name, Color bg, Color text, Color sub, Color accent, bool light)
     {
         Name = name; Bg = bg; Text = text; Sub = sub; Accent = accent; Light = light;
+        Run = name != null && name.StartsWith("Runner"); Sig = Run || (name != null && name.StartsWith("Signal"));
     }
 
-    // The Signal themes share Kinetik Stats' industrial look: Impact headings, square corners, one orange block.
-    public bool Sig { get { return Name != null && Name.StartsWith("Signal"); } }
+    // Signal and Runner share Kinetik Stats' industrial look: square corners, one accent block. Signal types in Impact, Runner in Bahnschrift Bold.
+    public bool Sig, Run;
     public Color Ink { get { return Color.FromArgb(8, 8, 7); } } // text on the accent block
 
     public Color Track { get { return Sig ? Color.FromArgb(60, 0, 0, 0) : Light ? Color.FromArgb(26, 0, 0, 0) : Color.FromArgb(34, 255, 255, 255); } }
-    public Color Line { get { return Sig ? (Light ? C(217, 211, 197) : C(42, 45, 48)) : Term ? Color.FromArgb(110, Sub) : Light ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(28, 255, 255, 255); } }
+    public Color Line { get { return Run ? (Light ? C(190, 194, 193) : C(60, 70, 73)) : Sig ? (Light ? C(217, 211, 197) : C(42, 45, 48)) : Term ? Color.FromArgb(110, Sub) : Light ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(28, 255, 255, 255); } }
 
     static Color C(int r, int g, int b) { return Color.FromArgb(r, g, b); }
 
@@ -379,32 +384,16 @@ class Theme
     {
         new Theme("Signal Dark", C(13, 14, 15), C(244, 241, 234), C(141, 146, 150), C(255, 90, 0), false),
         new Theme("Signal Light", C(247, 243, 235), C(8, 8, 7), C(107, 102, 92), C(255, 90, 0), true),
-        new Theme("Midnight", C(22, 22, 26), C(242, 242, 246), C(168, 168, 180), C(240, 88, 88), false),
-        new Theme("Navy", C(22, 27, 40), C(236, 240, 248), C(138, 150, 176), C(77, 166, 255), false),
-        new Theme("Graphite", C(40, 40, 44), C(236, 236, 236), C(160, 160, 166), C(255, 159, 10), false),
-        new Theme("Nord", C(46, 52, 64), C(236, 239, 244), C(152, 162, 182), C(136, 192, 208), false),
-        new Theme("Dracula", C(40, 42, 54), C(248, 248, 242), C(150, 156, 192), C(255, 121, 198), false),
-        new Theme("Solarized", C(0, 43, 54), C(238, 232, 213), C(131, 148, 150), C(203, 75, 22), false),
-        new Theme("Forest", C(22, 33, 27), C(228, 240, 231), C(138, 166, 148), C(108, 201, 124), false),
-        new Theme("Ocean", C(12, 29, 45), C(228, 242, 250), C(128, 160, 186), C(56, 198, 232), false),
-        new Theme("Sunset", C(40, 23, 35), C(250, 236, 240), C(192, 150, 172), C(255, 138, 92), false),
-        new Theme("Mono", C(10, 10, 10), C(245, 245, 245), C(140, 140, 140), C(245, 245, 245), false),
-        new Theme("OLED black", C(0, 0, 0), C(242, 242, 245), C(136, 136, 146), C(76, 194, 255), false),
-        new Theme("Mocha", C(30, 30, 46), C(205, 214, 244), C(147, 153, 178), C(203, 166, 247), false),
-        new Theme("Terminal", C(3, 10, 5), C(90, 255, 120), C(46, 170, 80), C(205, 255, 215), false),
-        new Theme("Amber terminal", C(12, 7, 0), C(255, 182, 40), C(185, 118, 22), C(255, 232, 180), false),
-        new Theme("Yellow terminal", C(0, 0, 0), C(255, 226, 0), C(200, 178, 0), C(255, 255, 190), false),
-        new Theme("Light", C(246, 246, 248), C(24, 24, 28), C(96, 96, 106), C(230, 70, 70), true),
-        new Theme("Paper", C(250, 246, 236), C(52, 42, 32), C(132, 116, 96), C(204, 92, 52), true),
-        new Theme("Frost", C(236, 242, 250), C(20, 30, 48), C(92, 106, 132), C(40, 120, 230), true),
+        new Theme("Runner Dark", C(18, 22, 24), C(247, 247, 242), C(176, 190, 192), C(255, 242, 0), false),
+        new Theme("Runner Light", C(244, 244, 242), C(10, 10, 10), C(76, 85, 85), C(0, 150, 220), true),
     };
 
     public static Theme Get(string name)
     {
         // "App" follows the theme and accent colour every Kinetik app shares.
-        if (name == "App") { var l = KinetikSuite.Look.Current; return new Theme("App", l.Card, l.Text, l.Sub, l.Accent, l.Light); }
+        if (name == "App") { var l = KinetikSuite.Look.Current; return new Theme("App", l.Card, l.Text, l.Sub, l.Accent, l.Light) { Sig = l.Name != null && (l.Name.StartsWith("Signal") || l.Name.StartsWith("Runner")), Run = l.Name != null && l.Name.StartsWith("Runner") }; }
         foreach (var t in All) if (t.Name == name) return t;
-        return Get("Midnight");
+        return Get("Signal Dark");
     }
 
     static bool appsLight;
@@ -427,8 +416,8 @@ class Theme
     // The theme in use, with the custom accent and background applied.
     public static Theme Resolve(Settings c)
     {
-        var b = c.ThemeName == "Auto" ? Get(WindowsLight() ? "Light" : "Midnight") : Get(c.ThemeName);
-        var t = new Theme(b.Name, b.Bg, b.Text, b.Sub, b.Accent, b.Light);
+        var b = c.ThemeName == "Auto" ? Get(WindowsLight() ? "Signal Light" : "Signal Dark") : Get(c.ThemeName);
+        var t = new Theme(b.Name, b.Bg, b.Text, b.Sub, b.Accent, b.Light) { Sig = b.Sig, Run = b.Run };
         if (c.Accent != 0) t.Accent = Color.FromArgb(255, Color.FromArgb(c.Accent));
         if (c.BgColor != 0) t.Bg = Color.FromArgb(255, Color.FromArgb(c.BgColor));
         return t;
@@ -1612,7 +1601,7 @@ class CalApp : ApplicationContext
         SystemEvents.DisplaySettingsChanged += OnDisplay;
         SystemEvents.SessionSwitch += OnSession;
 
-        if (openSettings || Cfg.Feeds.Count == 0) OpenSettings(null);
+        if (openSettings || Cfg.Feeds.Count == 0) OpenSettings(Program.StartPage);
     }
 
     void ArmMinute()
@@ -1697,7 +1686,7 @@ class CalApp : ApplicationContext
     public void Rebuild()
     {
         var today = DateTime.Today;
-        DateTime from = today, to = today.AddDays(Math.Max(1, Cfg.Days));
+        DateTime from = today, to = today.AddDays(Math.Max(1, Cfg.Days) + Widget.P.MoreDays);
         var anchor = Widget.P.ViewAnchor(today); // the month (or week) the calendar has been moved to
         var gs = Cfg.MonthStyle == 1 ? anchor.AddDays(-7) : Painter.GridStart(anchor, Cfg.FirstDow);
         if (Cfg.MonthStyle != 2)
@@ -1819,6 +1808,7 @@ class CalApp : ApplicationContext
 
     public void SetMainView(int v) { if (main != null) main.View = v; }
     public void MainShot(string path) { if (main != null) main.Shot(path); }
+    public void SettingsShot(string path) { if (settingsForm != null) settingsForm.Shot(path); }
 
     public void OpenMain()
     {
@@ -1893,7 +1883,8 @@ class Painter : IDisposable
     readonly SolidBrush brush = new SolidBrush(Color.White);
     readonly List<Row> head = new List<Row>(), body = new List<Row>();
     Font fLabel, fValue, fHead, fSmall, fTitle, fClock, fClockSub, fDay, fDayBold, fImp, fImpS;
-    bool Sig { get { return Th.Sig && Draw.Has("Impact"); } }
+    bool Sig { get { return Th.Sig && Draw.Has(Th.Run ? "Bahnschrift" : "Impact"); } }
+    Font Disp(float px) { return Th.Run ? new Font("Bahnschrift", px * 0.9f, FontStyle.Bold, GraphicsUnit.Pixel) : new Font("Impact", px, FontStyle.Regular, GraphicsUnit.Pixel); }
     float Rd(float r) { return Th.Sig ? 0 : r; }
     string fontKey;
 
@@ -1911,6 +1902,7 @@ class Painter : IDisposable
 
     // Animation state, set by the window
     public bool ThumbDrag;
+    public int MoreDays; // days past "Days to show" revealed by scrolling down at the end; not saved
     public float Scroll, Appear = 1, HoverA, Shimmer = -1, Spin = -1, DrawCardH = -1;
     public CalEvent Hover;
 
@@ -1959,7 +1951,7 @@ class Painter : IDisposable
     void EnsureFonts()
     {
         var fam = c.FontName != "" && Draw.Has(c.FontName) ? c.FontName : Theme.IsTerm(c.ThemeName) ? Theme.Mono : Draw.Family;
-        var key = fam + "|" + U.ToString("0.000") + "|" + Sig;
+        var key = fam + "|" + U.ToString("0.000") + "|" + Sig + Th.Run;
         if (fontKey == key) return;
         DisposeFonts();
         fLabel = new Font(fam, 12.5f * U, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -1973,11 +1965,11 @@ class Painter : IDisposable
         fDayBold = new Font(fam, 11.5f * U, FontStyle.Bold, GraphicsUnit.Pixel);
         if (Sig)
         {
-            fImp = new Font("Impact", 16f * U, FontStyle.Regular, GraphicsUnit.Pixel);
-            fImpS = new Font("Impact", 14f * U, FontStyle.Regular, GraphicsUnit.Pixel);
-            fTitle.Dispose(); fTitle = new Font("Impact", 24f * U, FontStyle.Regular, GraphicsUnit.Pixel);
-            fDay.Dispose(); fDay = new Font("Impact", 13f * U, FontStyle.Regular, GraphicsUnit.Pixel);
-            fDayBold.Dispose(); fDayBold = new Font("Impact", 13f * U, FontStyle.Regular, GraphicsUnit.Pixel);
+            fImp = Disp(16f * U);
+            fImpS = Disp(14f * U);
+            fTitle.Dispose(); fTitle = Disp(24f * U);
+            fDay.Dispose(); fDay = Disp(13f * U);
+            fDayBold.Dispose(); fDayBold = Disp(13f * U);
         }
         fontKey = key;
     }
@@ -2058,13 +2050,13 @@ class Painter : IDisposable
             return;
         }
 
-        int days = Math.Max(1, c.Days);
+        int days = Math.Max(1, c.Days) + MoreDays;
         if (Selected.HasValue && (Selected.Value < today || Selected.Value >= today.AddDays(days)))
             AddDay(Selected.Value, today, now, true); // a day clicked outside the agenda's range goes on top
         bool anyLater = false;
         for (int d = 0; d < days; d++)
             if (AddDay(today.AddDays(d), today, now, false) && d > 0) anyLater = true;
-        if (!anyLater && c.Days > 1) body.Add(new Row { Kind = 4, Label = "Nothing in the next " + (c.Days - 1) + " days" });
+        if (!anyLater && c.Days > 1) body.Add(new Row { Kind = 4, Label = "Nothing in the next " + (days - 1) + " days" });
     }
 
     bool AddDay(DateTime day, DateTime today, DateTime now, bool extra)
@@ -2875,6 +2867,8 @@ class WidgetForm : Form
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         if (P.GridArea.Contains(e.Location)) Nav(e.Delta > 0 ? -1 : 1); // over the calendar: previous / next month
+        else if (e.Delta < 0 && P.MoreDays < 120 && scrollTarget >= P.MaxScroll - 1) { P.MoreDays += 7; app.Rebuild(); } // at the end: reveal another week
+        else if (e.Delta > 0 && P.MoreDays > 0 && scrollTarget <= 0) { P.MoreDays = 0; app.Rebuild(); }
         else if (P.MaxScroll > 0)
         {
             scrollTarget = Math.Max(0, Math.Min(P.MaxScroll, scrollTarget - e.Delta / 120f * 48 * P.U));
@@ -3423,6 +3417,54 @@ class MainForm : Form
 }
 
 // ======================================================================= Settings window: building blocks
+// The Signal look for the settings window and dialogs: Impact headings, square corners, one orange block. It follows the widget's light or dark theme.
+static class SigUI
+{
+    static Color C(int r, int g, int b) { return Color.FromArgb(r, g, b); }
+    static Settings bound; static string boundKey; static KinetikSuite.Look boundLook;
+    public static void Bind(Settings s)
+    {
+        bound = s;
+        KinetikSuite.Look.Provider = () =>
+        {
+            var th = Theme.Resolve(bound);
+            bool light = th.Light, run = th.Run;
+            string key = light + "|" + run + "|" + bound.Accent + "|" + th.Accent.ToArgb();
+            if (key != boundKey)
+            {
+                Color acc = bound.Accent != 0 ? Color.FromArgb(255, Color.FromArgb(bound.Accent)) : th.Sig ? th.Accent : C(255, 90, 0);
+                bool lightAcc = KinetikSuite.Look.Luma(acc) > 0.55;
+                boundLook = new KinetikSuite.Look
+                {
+                    Name = (run ? "Runner " : "Signal ") + (light ? "Light" : "Dark"), Light = light,
+                    Bg = run ? (light ? C(244, 244, 242) : C(18, 22, 24)) : light ? C(247, 243, 235) : C(13, 14, 15),
+                    Nav = run ? (light ? C(244, 244, 242) : C(18, 22, 24)) : light ? C(247, 243, 235) : C(13, 14, 15),
+                    Card = run ? (light ? C(252, 252, 250) : C(26, 31, 34)) : light ? C(255, 253, 248) : C(22, 24, 26),
+                    Field = run ? (light ? C(252, 252, 250) : C(26, 31, 34)) : light ? C(255, 253, 248) : C(22, 24, 26),
+                    Hover = run ? (light ? C(232, 233, 231) : C(34, 40, 43)) : light ? C(236, 231, 219) : C(30, 33, 35),
+                    Border = run ? (light ? C(190, 194, 193) : C(60, 70, 73)) : light ? C(217, 211, 197) : C(42, 45, 48),
+                    Text = run ? (light ? C(10, 10, 10) : C(247, 247, 242)) : light ? C(8, 8, 7) : C(244, 241, 234),
+                    Sub = run ? (light ? C(76, 85, 85) : C(176, 190, 192)) : light ? C(107, 102, 92) : C(141, 146, 150),
+                    Accent = acc, OnAccent = lightAcc ? C(8, 8, 7) : Color.White,
+                    Warn = light ? C(200, 40, 40) : C(255, 110, 110), Good = light ? C(20, 140, 70) : C(110, 210, 140),
+                };
+                boundKey = key;
+            }
+            return boundLook;
+        };
+    }
+    static bool? imp, bah;
+    public static string Impact { get { if (imp == null) imp = Draw.Has("Impact"); return imp.Value ? "Impact" : Draw.Family; } }
+    public static bool Runner { get { return KinetikSuite.Look.Current.Name != null && KinetikSuite.Look.Current.Name.StartsWith("Runner"); } }
+    // Big headings: Impact in Signal, Bahnschrift Bold in Runner. px is the Impact size.
+    public static Font Display(float px)
+    {
+        if (Runner && Draw.Has("Bahnschrift")) return new Font("Bahnschrift", px * 0.9f, FontStyle.Bold, GraphicsUnit.Pixel);
+        return new Font(Impact, px, FontStyle.Regular, GraphicsUnit.Pixel);
+    }
+    public static string Body { get { if (bah == null) bah = Draw.Has("Bahnschrift"); return bah.Value ? "Bahnschrift" : Draw.Family; } }
+}
+
 static class UI
 {
     public static float S = 1;
@@ -3455,18 +3497,20 @@ static class UI
     {
         var key = px + "|" + st + "|" + S;
         Font f;
-        if (!fonts.TryGetValue(key, out f)) fonts[key] = f = new Font(Draw.Family, px * S, st, GraphicsUnit.Pixel);
+        if (!fonts.TryGetValue(key, out f)) fonts[key] = f = new Font(SigUI.Body, px * S, st, GraphicsUnit.Pixel);
         return f;
     }
+
+    public static Color Mark { get { var l = KinetikSuite.Look.Current; if (SigUI.Runner && l.Light && l.Accent.ToArgb() == Color.FromArgb(0, 150, 220).ToArgb()) return Color.FromArgb(0, 112, 176); return l.Light && KinetikSuite.Look.Luma(l.Accent) > 0.7 ? l.Text : l.Accent; } }
 
     public static Button Btn(string text, EventHandler click, bool primary = false)
     {
         var b = new Button
         {
             Text = text, FlatStyle = FlatStyle.Flat, BackColor = primary ? KinetikSuite.Look.Current.Accent : Field, ForeColor = primary ? KinetikSuite.Look.Current.OnAccent : Text,
-            Font = F(13), AutoSize = true, MinimumSize = new Size(I(84), I(32)), Padding = new Padding(I(8), 0, I(8), 0), UseVisualStyleBackColor = false, Cursor = Cursors.Hand,
+            Font = F(13, FontStyle.Bold), AutoSize = true, MinimumSize = new Size(I(84), I(32)), Padding = new Padding(I(8), 0, I(8), 0), UseVisualStyleBackColor = false, Cursor = Cursors.Hand,
         };
-        b.FlatAppearance.BorderColor = primary ? KinetikSuite.Look.Current.Accent : Edge;
+        b.FlatAppearance.BorderColor = primary ? KinetikSuite.Look.Current.Accent : Draw.Mix(Edge, Text, 0.45f);
         b.FlatAppearance.MouseOverBackColor = primary ? KinetikSuite.Look.Current.Accent : KinetikSuite.Look.Current.Hover;
         b.FlatAppearance.MouseDownBackColor = primary ? KinetikSuite.Look.Current.Accent : KinetikSuite.Look.Current.Hover;
         b.Click += click;
@@ -3668,11 +3712,11 @@ class Toggle : Control
         g.Clear(BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new RectangleF(1, 1, Width - 2, Height - 2);
-        Draw.Fill(g, r, r.Height / 2, Draw.Mix(KinetikSuite.Look.Current.Border, UI.Accent, pos));
-        if (pos < 1) Draw.Stroke(g, r, r.Height / 2, Color.FromArgb((int)(255 * (1 - pos)), 82, 92, 120), 1);
-        if (Focused) Draw.Stroke(g, RectangleF.Inflate(r, -0.5f, -0.5f), r.Height / 2, Color.FromArgb(120, 255, 255, 255), 1);
+        Draw.Fill(g, r, 0, Draw.Mix(KinetikSuite.Look.Current.Border, UI.Accent, pos));
+        if (pos < 1) Draw.Stroke(g, r, 0, Color.FromArgb((int)(255 * (1 - pos)), Draw.Mix(KinetikSuite.Look.Current.Border, UI.Text, 0.4f)), 1);
+        if (Focused) Draw.Stroke(g, RectangleF.Inflate(r, -0.5f, -0.5f), 0, Color.FromArgb(120, 255, 255, 255), 1);
         float d = Height - UI.I(8), x = UI.I(4) + pos * (Width - UI.I(8) - d);
-        using (var b = new SolidBrush(Draw.Mix(KinetikSuite.Look.Current.Sub, Color.White, pos))) g.FillEllipse(b, x, UI.I(4), d, d);
+        using (var b = new SolidBrush(Draw.Mix(KinetikSuite.Look.Current.Sub, Color.White, pos))) g.FillRectangle(b, x, UI.I(4), d, d);
     }
 }
 
@@ -3783,11 +3827,11 @@ class Slider : Control
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         var tr = Track;
         float f = Max == Min ? 0 : (Value - Min) / (float)(Max - Min);
-        Draw.Fill(g, tr, tr.Height / 2, KinetikSuite.Look.Current.Border);
-        Draw.Fill(g, new RectangleF(tr.X, tr.Y, Math.Max(tr.Height, tr.Width * f), tr.Height), tr.Height / 2, UI.Accent);
+        Draw.Fill(g, tr, 0, KinetikSuite.Look.Current.Border);
+        Draw.Fill(g, new RectangleF(tr.X, tr.Y, Math.Max(tr.Height, tr.Width * f), tr.Height), 0, UI.Accent);
         float d = UI.I(14), kx = tr.X + tr.Width * f - d / 2;
-        if (Focused) using (var b = new SolidBrush(Color.FromArgb(60, UI.Accent))) g.FillEllipse(b, kx - UI.I(4), Height / 2f - d / 2 - UI.I(4), d + UI.I(8), d + UI.I(8));
-        using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, kx, Height / 2f - d / 2, d, d);
+        if (Focused) using (var b = new SolidBrush(Color.FromArgb(60, UI.Accent))) g.FillRectangle(b, kx - UI.I(4), Height / 2f - d / 2 - UI.I(4), d + UI.I(8), d + UI.I(8));
+        using (var b = new SolidBrush(UI.Text)) g.FillRectangle(b, kx, Height / 2f - d / 2, d, d);
         TextRenderer.DrawText(g, Format(Value), UI.F(12.5f), new Rectangle((int)tr.Right + UI.I(10), 0, Width - (int)tr.Right - UI.I(10), Height), UI.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
     }
 }
@@ -3887,17 +3931,18 @@ class Card : Control
         g.Clear(BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        using (var path = Shape(new RectangleF(0, 0, Width - 1, last ? Height - 1 : Height), UI.I(8), first, last)) using (var b = new SolidBrush(UI.Card)) g.FillPath(b, path);
-        if (!first) using (var pen = new Pen(KinetikSuite.Look.Current.Border, 1)) g.DrawLine(pen, UI.I(16), 0, Width - UI.I(16), 0);
+        using (var b = new SolidBrush(UI.Card)) g.FillRectangle(b, 0, 0, Width, Height);
+        using (var pen = new Pen(KinetikSuite.Look.Current.Border, 1)) { g.DrawLine(pen, 0, 0, 0, Height); g.DrawLine(pen, Width - 1, 0, Width - 1, Height); if (first) g.DrawLine(pen, 0, 0, Width, 0); if (last) g.DrawLine(pen, 0, Height - 1, Width, Height - 1); }
+        if (!first) using (var pen = new Pen(KinetikSuite.Look.Current.Border, 1)) g.DrawLine(pen, 0, 0, Width, 0);
         float isz = UI.I(18), ix = UI.I(16), iy = (Height - isz) / 2f;
-        if (Swatch.HasValue) using (var b = new SolidBrush(Swatch.Value)) g.FillEllipse(b, ix + UI.I(2), iy + UI.I(2), isz - UI.I(4), isz - UI.I(4));
-        else if (Glyph != null) UI.Glyph(g, Glyph, new RectangleF(ix, iy, isz, isz), UI.Accent);
+        if (Swatch.HasValue) using (var b = new SolidBrush(Swatch.Value)) g.FillRectangle(b, ix + UI.I(3), iy - UI.I(2), UI.I(5), isz + UI.I(4));
+        else if (Glyph != null) UI.Glyph(g, Glyph, new RectangleF(ix, iy, isz, isz), UI.Mark);
         int tx = UI.I(50), tw = (right != null ? right.Left - UI.I(12) : Width - UI.I(14)) - tx;
         if (Sub == null)
             TextRenderer.DrawText(g, Title, UI.F(13.5f), new Rectangle(tx, 0, tw, Height), UI.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         else
         {
-            TextRenderer.DrawText(g, Title, UI.F(13.5f), new Rectangle(tx, Height / 2 - UI.I(19), tw, UI.I(20)), UI.Text, TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, Title, UI.F(13.5f, FontStyle.Bold), new Rectangle(tx, Height / 2 - UI.I(19), tw, UI.I(20)), UI.Text, TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis);
             TextRenderer.DrawText(g, Sub, UI.F(11.5f), new Rectangle(tx, Height / 2 + UI.I(1), tw, UI.I(18)), SubColor, TextFormatFlags.Top | TextFormatFlags.EndEllipsis);
         }
     }
@@ -3927,9 +3972,9 @@ class Swatch : Control
         g.Clear(BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float inset = Selected || hot ? UI.I(4) : UI.I(2);
-        Draw.Fill(g, new RectangleF(inset, inset, Width - inset * 2, Height - inset * 2), Width, Color);
-        if (Selected) Draw.Stroke(g, new RectangleF(1, 1, Width - 2.5f, Height - 2.5f), Width, Color.White, 1.5f);
-        else if (hot) Draw.Stroke(g, new RectangleF(1, 1, Width - 2.5f, Height - 2.5f), Width, Color.FromArgb(120, 255, 255, 255), 1);
+        Draw.Fill(g, new RectangleF(inset, inset, Width - inset * 2, Height - inset * 2), 0, Color);
+        if (Selected) Draw.Stroke(g, new RectangleF(1, 1, Width - 2.5f, Height - 2.5f), 0, UI.Text, 2f);
+        else if (hot) Draw.Stroke(g, new RectangleF(1, 1, Width - 2.5f, Height - 2.5f), 0, Color.FromArgb(160, UI.Text), 1);
     }
 }
 
@@ -3946,7 +3991,7 @@ class ThemeTile : Control
     {
         ThemeName = name; Selected = selected; sel = selected ? 1 : 0;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-        Size = new Size(UI.I(110), UI.I(84));
+        Size = new Size(UI.I(120), UI.I(90));
         Margin = new Padding(0, 0, UI.I(8), UI.I(8));
         Cursor = Cursors.Hand;
         BackColor = UI.Page;
@@ -3970,34 +4015,36 @@ class ThemeTile : Control
         g.Clear(BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var outer = new RectangleF(1, 1, Width - 3, Height - 3);
-        Draw.Fill(g, outer, UI.I(10), hot ? UI.CardHi : UI.Card);
-        if (sel > 0) Draw.Stroke(g, outer, UI.I(10), Color.FromArgb((int)(255 * sel), UI.Accent), 2);
+        Draw.Fill(g, outer, 0, hot ? UI.CardHi : UI.Card);
+        Draw.Stroke(g, outer, 0, UI.Edge, 1);
+        if (sel > 0) Draw.Stroke(g, outer, 0, Color.FromArgb((int)(255 * sel), UI.Mark), 3);
         var inner = new RectangleF(UI.I(8), UI.I(8), Width - UI.I(16), Height - UI.I(34));
         if (ThemeName == "Auto")
         {
-            Mini(g, inner, Theme.Get("Midnight"));
+            Mini(g, inner, Theme.Get("Signal Dark"));
             var st = g.Save();
             g.SetClip(new RectangleF(inner.X + inner.Width / 2, inner.Y, inner.Width, inner.Height));
-            Mini(g, inner, Theme.Get("Light"));
+            Mini(g, inner, Theme.Get("Signal Light"));
             g.Restore(st);
         }
         else Mini(g, inner, Theme.Get(ThemeName));
-        TextRenderer.DrawText(g, ThemeName == "Auto" ? "Match Windows" : ThemeName == "App" ? "Match app theme" : ThemeName, UI.F(12), new Rectangle(0, Height - UI.I(26), Width, UI.I(20)), Selected ? UI.Text : UI.Sub,
+        TextRenderer.DrawText(g, (ThemeName == "Auto" ? "Match Windows" : ThemeName == "App" ? "Match app theme" : ThemeName).ToUpperInvariant(), UI.F(11, FontStyle.Bold), new Rectangle(0, Height - UI.I(26), Width, UI.I(20)), Selected ? UI.Text : UI.Sub,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 
     static void Mini(Graphics g, RectangleF r, Theme th)
     {
-        Draw.Fill(g, r, UI.I(6), th.Bg);
+        Draw.Fill(g, r, 0, th.Bg);
         float x = r.X + UI.I(7), w = r.Width - UI.I(14), y = r.Y + UI.I(7);
-        using (var b = new SolidBrush(th.Accent)) g.FillEllipse(b, x, y, UI.I(7), UI.I(7));
-        Draw.Fill(g, new RectangleF(x + UI.I(11), y + UI.I(1), w * 0.45f, UI.I(4)), UI.I(2), th.Text);
+        Draw.Fill(g, new RectangleF(r.X, r.Y, r.Width, UI.I(3)), 0, th.Accent);
+        using (var b = new SolidBrush(th.Accent)) g.FillRectangle(b, x, y + UI.I(2), UI.I(7), UI.I(7));
+        Draw.Fill(g, new RectangleF(x + UI.I(11), y + UI.I(1), w * 0.45f, UI.I(4)), 0, th.Text);
         for (int i = 0; i < 3; i++)
         {
             float yy = y + UI.I(13) + i * UI.I(9);
-            Draw.Fill(g, new RectangleF(x, yy, UI.I(3), UI.I(6)), UI.I(1.5f), Feed.Palette[i]);
-            Draw.Fill(g, new RectangleF(x + UI.I(7), yy + UI.I(1), w * (0.62f - i * 0.12f), UI.I(4)), UI.I(2), Color.FromArgb(150, th.Sub));
-            Draw.Fill(g, new RectangleF(x + w - UI.I(14), yy + UI.I(1), UI.I(14), UI.I(4)), UI.I(2), Color.FromArgb(200, th.Text));
+            Draw.Fill(g, new RectangleF(x, yy, UI.I(3), UI.I(6)), 0, Feed.Palette[i]);
+            Draw.Fill(g, new RectangleF(x + UI.I(7), yy + UI.I(1), w * (0.62f - i * 0.12f), UI.I(4)), 0, Color.FromArgb(150, th.Sub));
+            Draw.Fill(g, new RectangleF(x + w - UI.I(14), yy + UI.I(1), UI.I(14), UI.I(4)), 0, Color.FromArgb(200, th.Text));
         }
     }
 }
@@ -4012,7 +4059,7 @@ class NavItem : Control
     {
         Page = page; Glyph = glyph;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-        Size = new Size(UI.I(164), UI.I(40));
+        Size = new Size(UI.I(164), UI.I(38));
         Cursor = Cursors.Hand;
         BackColor = UI.Side;
     }
@@ -4025,10 +4072,11 @@ class NavItem : Control
         var g = e.Graphics;
         g.Clear(BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        if (Selected || hot) Draw.Fill(g, new RectangleF(UI.I(6), UI.I(2), Width - UI.I(12), Height - UI.I(4)), UI.I(7), Selected ? KinetikSuite.Look.Current.Hover : KinetikSuite.Look.Current.Card);
-        if (Selected) Draw.Fill(g, new RectangleF(UI.I(6), Height / 2f - UI.I(8), UI.I(3), UI.I(16)), UI.I(1.5f), UI.Accent);
-        UI.Glyph(g, Glyph, new RectangleF(UI.I(20), (Height - UI.I(18)) / 2f, UI.I(18), UI.I(18)), Selected ? UI.Accent : UI.Sub);
-        TextRenderer.DrawText(g, Page, UI.F(13.5f), new Rectangle(UI.I(50), 0, Width - UI.I(50), Height), Selected ? UI.Text : KinetikSuite.Look.Current.Sub, TextFormatFlags.VerticalCenter);
+        var look = KinetikSuite.Look.Current;
+        if (Selected || hot) Draw.Fill(g, new RectangleF(0, UI.I(2), Width, Height - UI.I(4)), 0, Selected ? look.Accent : look.Hover);
+        Color ink = Selected ? look.OnAccent : UI.Sub;
+        UI.Glyph(g, Glyph, new RectangleF(UI.I(14), (Height - UI.I(18)) / 2f, UI.I(18), UI.I(18)), ink);
+        TextRenderer.DrawText(g, Page, UI.F(13.5f, Selected ? FontStyle.Bold : FontStyle.Regular), new Rectangle(UI.I(44), 0, Width - UI.I(44), Height), Selected ? look.OnAccent : UI.Text, TextFormatFlags.VerticalCenter);
     }
 }
 
@@ -4061,10 +4109,10 @@ class PreviewBox : Control
         var g = e.Graphics;
         g.Clear(BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        TextRenderer.DrawText(g, "PREVIEW", UI.F(11, FontStyle.Bold), new Point(UI.I(18), UI.I(20)), UI.Sub);
+        TextRenderer.DrawText(g, "PREVIEW", UI.F(11, FontStyle.Bold), new Point(UI.I(18), UI.I(20)), UI.Mark);
         var area = new RectangleF(UI.I(16), UI.I(46), Width - UI.I(32), Height - UI.I(62));
-        using (var path = Draw.Round(area, UI.I(12)))
-        using (var lg = new LinearGradientBrush(area, Color.FromArgb(38, 52, 92), Color.FromArgb(78, 42, 86), 60f))
+        using (var path = Draw.Round(area, 0))
+        using (var lg = new LinearGradientBrush(area, Draw.Mix(UI.Page, UI.Text, 0.10f), Draw.Mix(UI.Page, UI.Text, 0.20f), 60f))
         {
             g.FillPath(lg, path);
             var st = g.Save();
@@ -4114,6 +4162,7 @@ class SettingsForm : Form
     public SettingsForm(CalApp app, string startPage)
     {
         this.app = app; c = app.Cfg;
+        SigUI.Bind(c);
         UI.S = DeviceDpi / 96f;
         Text = "Kinetik Calendar";
         Icon = app.AppIcon;
@@ -4130,20 +4179,23 @@ class SettingsForm : Form
         side.Paint += (s, e) =>
         {
             var g = e.Graphics;
+            var look = KinetikSuite.Look.Current;
+            g.SmoothingMode = SmoothingMode.None;
+            using (var br = new SolidBrush(look.Accent)) g.FillRectangle(br, UI.I(14), UI.I(20), UI.I(28), UI.I(28));
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            UI.Glyph(g, "calendar", new RectangleF(UI.I(20), UI.I(24), UI.I(22), UI.I(22)), UI.Accent);
-            TextRenderer.DrawText(g, "Kinetik", UI.F(17, FontStyle.Bold), new Point(UI.I(50), UI.I(18)), UI.Text);
-            TextRenderer.DrawText(g, "Calendar", UI.F(12), new Point(UI.I(51), UI.I(40)), UI.Sub);
-            TextRenderer.DrawText(g, "v" + Program.Version, UI.F(11.5f), new Point(UI.I(22), side.Height - UI.I(30)), UI.Sub);
+            TextRenderer.DrawText(g, "K", SigUI.Display(19 * UI.S), new Rectangle(UI.I(14), UI.I(20), UI.I(28), UI.I(28)), look.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, "KINETIK CALENDAR", UI.F(13, FontStyle.Bold), new Point(UI.I(50), UI.I(22)), UI.Text);
+            TextRenderer.DrawText(g, "SETTINGS", UI.F(10.5f, FontStyle.Bold), new Point(UI.I(51), UI.I(39)), UI.Sub);
+            TextRenderer.DrawText(g, "v" + Program.Version, UI.F(11.5f), new Point(UI.I(16), side.Height - UI.I(30)), UI.Sub);
             using (var pen = new Pen(KinetikSuite.Look.Current.Border, 1)) g.DrawLine(pen, side.Width - 1, 0, side.Width - 1, side.Height);
         };
         int y = UI.I(84);
         foreach (var pg in Pages)
         {
-            var n = new NavItem(pg[0], pg[1]) { Location = new Point(UI.I(10), y) };
+            var n = new NavItem(pg[0], pg[1]) { Location = new Point(0, y), Width = UI.I(184) - 1 };
             n.Click += (s, e) => ShowPage(((NavItem)s).Page);
             navs.Add(n); side.Controls.Add(n);
-            y += UI.I(44);
+            y += UI.I(40);
         }
 
         preview = new PreviewBox(app) { Dock = DockStyle.Right, Width = UI.I(330) };
@@ -4162,6 +4214,15 @@ class SettingsForm : Form
     protected override void Dispose(bool disposing) { if (disposing) previewTimer.Dispose(); base.Dispose(disposing); }
 
     public void PreviewChanged() { previewTimer.Stop(); previewTimer.Start(); }
+
+    public void Shot(string path)
+    {
+        using (var bmp = new Bitmap(ClientSize.Width, ClientSize.Height))
+        {
+            DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+            bmp.Save(path, ImageFormat.Png);
+        }
+    }
 
     public void SyncFinished() { if (current == "Calendars") ShowPage("Calendars"); else PreviewChanged(); }
 
@@ -4193,13 +4254,16 @@ class SettingsForm : Form
         host.Controls.Add(page);
         if (old != null) { host.Controls.Remove(old); old.Dispose(); }
         host.ResumeLayout();
-        SetWindowTheme(page.Handle, "DarkMode_Explorer", null);
+        SetWindowTheme(page.Handle, KinetikSuite.Look.Current.Light ? "Explorer" : "DarkMode_Explorer", null);
         if (scroll > 0) page.AutoScrollPosition = new Point(0, scroll);
     }
 
     void Title(string t)
     {
-        page.Controls.Add(new Label { Text = t, Font = UI.F(22, FontStyle.Bold), ForeColor = UI.Text, AutoSize = true, Margin = new Padding(0, 0, 0, UI.I(4)) });
+        int n = Array.FindIndex(Pages, x => x[0] == t) + 1;
+        page.Controls.Add(new Label { Text = n.ToString("00") + " / SETTINGS", Font = UI.F(11, FontStyle.Bold), ForeColor = UI.Mark, AutoSize = true, Margin = new Padding(0, 0, 0, UI.I(2)) });
+        page.Controls.Add(new Label { Text = t.ToUpperInvariant(), Font = SigUI.Display(40 * UI.S), ForeColor = UI.Text, AutoSize = true, Margin = new Padding(0, 0, 0, UI.I(4)) });
+        page.Controls.Add(new Panel { Size = new Size(contentW, UI.I(4)), BackColor = UI.Text, Margin = new Padding(0, 0, 0, UI.I(12)) });
     }
 
     void Desc(string t)
@@ -4210,7 +4274,8 @@ class SettingsForm : Form
 
     void Section(string t)
     {
-        page.Controls.Add(new Label { Text = t.ToUpperInvariant(), Font = UI.F(11f, FontStyle.Bold), ForeColor = KinetikSuite.Look.Current.Sub, AutoSize = true, Margin = new Padding(UI.I(2), UI.I(14), 0, UI.I(8)) });
+        page.Controls.Add(new Label { Text = t.ToUpperInvariant(), Font = SigUI.Display(20 * UI.S), ForeColor = UI.Text, AutoSize = true, Margin = new Padding(0, UI.I(16), 0, UI.I(2)) });
+        page.Controls.Add(new Panel { Size = new Size(contentW, UI.I(2)), BackColor = UI.Text, Margin = new Padding(0, 0, 0, UI.I(10)) });
     }
 
     Card Row(string glyph, string title, string sub, Control right)
@@ -4410,7 +4475,7 @@ class SettingsForm : Form
 
         Section("Colours");
         ColourRow("drop", "Accent colour", "Today and the clock", () => c.Accent, v => c.Accent = v);
-        ColourRow("opacity", "Background colour", "Overrides the theme", () => c.BgColor, v => c.BgColor = v);
+        ColourRow("opacity", "Background", "Overrides the theme", () => c.BgColor, v => c.BgColor = v);
 
         Section("Card");
         var fonts = Draw.FontChoices.Where(Draw.Has).ToList();
@@ -4428,7 +4493,7 @@ class SettingsForm : Form
 
     void ColourRow(string glyph, string title, string sub, Func<int> get, Action<int> set)
     {
-        var flow = new Panel { Size = new Size(UI.I(250), UI.I(30)) };
+        var flow = new Panel { Size = new Size(UI.I(274), UI.I(30)) };
         int fx = UI.I(70);
         var opts = new List<Swatch>();
         Action refresh = null;

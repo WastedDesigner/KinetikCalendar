@@ -13,7 +13,7 @@ There's no sign-in and no API key. Each calendar is read from its private iCal (
 
 > **About this project:** I made this for my own desktop and decided to share it in case anyone else finds it useful. If you run into a bug or have an idea for a feature, please [open an issue](../../issues).
 
-**Latest version: v3.0.0.** [Download it from Releases](../../releases/latest).
+**Latest version: v3.1.0.** [Download it from Releases](../../releases/latest).
 
 ## Contents
 
@@ -83,7 +83,7 @@ Part of the Kinetik apps, with [Kinetik Stats](https://github.com/WastedDesigner
 
 ## Themes and layouts
 
-15 built-in themes plus **Match Windows**, which follows Windows' light or dark mode: Signal Dark, Signal Light, Midnight, Navy, Graphite, Nord, Dracula, Solarized, Forest, Ocean, Sunset, Mono, Light, Paper and Frost. Pick your own accent and background colours on top of any theme.
+Four themes: **Signal Dark**, **Signal Light**, **Runner Dark** and **Runner Light**, plus **Match Windows** (Signal, following Windows' light or dark mode) and **Match app theme**. Signal types in Impact with an orange block; Runner types in Bahnschrift Bold with yellow on dark and light blue on light. Pick your own accent and background colours on top of any theme. Older saved themes switch to Signal Dark.
 
 ![The Signal Dark and Signal Light widgets](screenshots/themes.png)
 

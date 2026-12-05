@@ -1,5 +1,14 @@
 # Release notes
 
+## v3.1.0
+
+Settings in the Signal look, and themes cut down.
+
+- **Settings restyled:** square tiles, switches, sliders and swatches, bold uppercase theme names, an accent-coloured preview heading, and the window follows the widget's Signal or Runner theme.
+- **Four themes:** Signal Dark, Signal Light, Runner Dark (yellow) and Runner Light (light blue), plus Match Windows and Match app theme. Other saved themes switch to Signal Dark.
+- Runner is also in the app theme palettes.
+- Calendars, colours and settings are untouched.
+
 ## v3.0.0
 
 The Signal look from Kinetik Stats and Notes.
