@@ -461,18 +461,21 @@ namespace KinetikSuite
 
         public const string Key = @"Software\Kinetik Suite";
         public const string Auto = "Match Windows", WindowsAccent = "Windows accent";
-        public static readonly string[] Themes = { Auto, "Signal Dark", "Signal Light", "Runner Dark", "Runner Light" };
+        public static readonly string[] Themes = { Auto, "Signal dark", "Signal OLED", "Signal light", "Runner dark", "Runner OLED", "Runner light", "Runner cyan" };
         public static readonly string[] Accents = { "Signal", "Sky","Violet", "Mint", "Amber", "Rose", "Coral", WindowsAccent };
 
         static System.Drawing.Color C(int r, int g, int b) { return System.Drawing.Color.FromArgb(r, g, b); }
 
         // name → page, sidebar, card, hover, field, border, text, secondary text
-        static readonly Dictionary<string, System.Drawing.Color[]> palettes = new Dictionary<string, System.Drawing.Color[]>
+        static readonly Dictionary<string, System.Drawing.Color[]> palettes = new Dictionary<string, System.Drawing.Color[]>(StringComparer.OrdinalIgnoreCase)
         {
-            { "Signal Dark", new[] { C(13, 14, 15), C(13, 14, 15), C(22, 24, 26), C(30, 33, 35), C(22, 24, 26), C(42, 45, 48), C(244, 241, 234), C(141, 146, 150) } },
-            { "Signal Light", new[] { C(247, 243, 235), C(247, 243, 235), C(255, 253, 248), C(236, 231, 219), C(255, 253, 248), C(217, 211, 197), C(8, 8, 7), C(107, 102, 92) } },
-            { "Runner Dark", new[] { C(18, 22, 24), C(18, 22, 24), C(26, 31, 34), C(34, 40, 43), C(26, 31, 34), C(60, 70, 73), C(247, 247, 242), C(176, 190, 192) } },
-            { "Runner Light", new[] { C(244, 244, 242), C(244, 244, 242), C(252, 252, 250), C(232, 233, 231), C(252, 252, 250), C(190, 194, 193), C(10, 10, 10), C(76, 85, 85) } },
+            { "Signal dark", new[] { C(18, 18, 18), C(18, 18, 18), C(24, 24, 24), C(40, 40, 40), C(36, 36, 36), C(85, 85, 85), C(242, 240, 234), C(170, 170, 170) } },
+            { "Signal OLED", new[] { C(0, 0, 0), C(0, 0, 0), C(10, 10, 10), C(30, 30, 30), C(20, 20, 20), C(70, 70, 70), C(242, 240, 234), C(170, 170, 170) } },
+            { "Signal light", new[] { C(242, 240, 234), C(242, 240, 234), C(248, 246, 240), C(228, 225, 218), C(255, 253, 248), C(145, 142, 136), C(18, 18, 18), C(86, 84, 80) } },
+            { "Runner dark", new[] { C(18, 22, 24), C(12, 17, 19), C(27, 32, 34), C(40, 47, 49), C(31, 37, 39), C(75, 88, 91), C(247, 247, 242), C(176, 190, 192) } },
+            { "Runner OLED", new[] { C(0, 0, 0), C(0, 0, 0), C(10, 12, 13), C(28, 32, 34), C(18, 21, 22), C(65, 77, 80), C(247, 247, 242), C(176, 190, 192) } },
+            { "Runner light", new[] { C(244, 244, 242), C(244, 244, 242), C(255, 255, 255), C(225, 227, 225), C(235, 237, 235), C(145, 152, 151), C(10, 10, 10), C(76, 85, 85) } },
+            { "Runner cyan", new[] { C(10, 29, 44), C(10, 25, 39), C(15, 41, 56), C(22, 56, 69), C(18, 45, 59), C(48, 106, 119), C(233, 249, 250), C(157, 198, 208) } },
             { "Graphite", new[] { C(17, 17, 19), C(17, 17, 19), C(26, 26, 29), C(34, 34, 38), C(31, 31, 35), C(44, 44, 50), C(236, 236, 240), C(142, 142, 152) } },
             { "OLED black", new[] { C(0, 0, 0), C(0, 0, 0), C(14, 14, 16), C(24, 24, 27), C(20, 20, 23), C(36, 36, 40), C(242, 242, 245), C(136, 136, 146) } },
             { "Midnight", new[] { C(13, 18, 32), C(13, 18, 32), C(21, 28, 46), C(28, 37, 59), C(25, 33, 53), C(39, 50, 76), C(230, 235, 245), C(135, 146, 171) } },
@@ -512,7 +515,7 @@ namespace KinetikSuite
 
         public static Look Reload() { current = Read(); readAt = Environment.TickCount; return current; }
 
-        public static string SavedTheme { get { return Value("Theme", Auto); } }
+        public static string SavedTheme { get { return Canon(Value("Theme", Auto)); } }
         public static string SavedAccent { get { return Value("Accent", "Sky"); } }
         public static bool Saved { get { return Value("Theme", null) != null; } }
 
@@ -548,12 +551,21 @@ namespace KinetikSuite
             catch { return false; }
         }
 
+        // Every app shows the same nine choices; a theme saved by an older version maps to the nearest one.
+        public static string Canon(string theme)
+        {
+            if (theme == Auto) return Auto;
+            foreach (var t in Themes) if (t != Auto && string.Equals(t, theme, StringComparison.OrdinalIgnoreCase)) return t;
+            return theme != null && (theme.EndsWith("light", StringComparison.OrdinalIgnoreCase) || theme == "Paper") ? "Signal light" : "Signal dark";
+        }
+
         public static Look Make(string theme, string accent)
         {
-            var name = theme == Auto ? (WindowsIsLight() ? "Light" : "Graphite") : theme;
+            theme = Canon(theme);
+            var name = theme == Auto ? (WindowsIsLight() ? "Signal light" : "Signal dark") : theme;
             System.Drawing.Color[] p;
-            if (!palettes.TryGetValue(name ?? "", out p)) { name = "Graphite"; p = palettes[name]; }
-            var l = new Look { Name = theme == Auto ? Auto : name, Light = name == "Light" || name == "Paper" || name == "Signal Light" || name == "Runner Light" };
+            if (!palettes.TryGetValue(name ?? "", out p)) { name = "Signal dark"; p = palettes[name]; }
+            var l = new Look { Name = theme == Auto ? Auto : name, Light = name.EndsWith("light", StringComparison.OrdinalIgnoreCase) || name == "Paper" };
             l.Bg = p[0]; l.Nav = p[1]; l.Card = p[2]; l.Hover = p[3]; l.Field = p[4]; l.Border = p[5]; l.Text = p[6]; l.Sub = p[7];
             l.Accent = AccentColour(accent, l.Light);
             l.OnAccent = Luma(l.Accent) > 0.55 ? C(17, 17, 19) : C(255, 255, 255);

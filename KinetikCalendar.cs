@@ -28,7 +28,7 @@ using Microsoft.Win32;
 
 static class Program
 {
-    public const string Version = "3.1.0";
+    public const string Version = "3.1.1";
     public static string StartPage; // --settings --page=Look: open on that page (for screenshots)
     public static string DemoTheme; // --light: demo screenshots in Signal Light
     public static bool Demo; // --demo: made-up calendars, nothing read from or saved to this PC
@@ -256,7 +256,7 @@ class Settings
                 if (k.GetValue("TitleStyle") == null && I(k, "ShowTitle", 1) == 0) s.TitleStyle = 2;
                 if (k.GetValue("ThemeName") == null) s.ThemeName = I(k, "Theme", 0) == 1 ? "Light" : I(k, "Theme", 0) == 2 ? "Auto" : "Midnight";
                 if (k.GetValue("SignalLook") == null) { s.ThemeName = "Signal Dark"; s.Accent = 0; s.BgColor = 0; s.SignalLook = 1; } // 3.0.0: the new look, once
-                if (s.ThemeName != "Auto" && s.ThemeName != "App" && !Theme.All.Any(x => x.Name == s.ThemeName)) s.ThemeName = "Signal Dark"; // 3.1.0: themes cut to Signal and Runner
+                if (s.ThemeName != "Auto" && s.ThemeName != "App" && !Theme.All.Any(x => string.Equals(x.Name, s.ThemeName, StringComparison.OrdinalIgnoreCase))) s.ThemeName = "Signal Dark"; // 3.1.0: themes cut to Signal and Runner
                 s.SyncMin = Math.Max(5, s.SyncMin);
 
                 using (var fk = k.OpenSubKey("Feeds"))
@@ -382,17 +382,20 @@ class Theme
 
     public static readonly Theme[] All =
     {
-        new Theme("Signal Dark", C(13, 14, 15), C(244, 241, 234), C(141, 146, 150), C(255, 90, 0), false),
-        new Theme("Signal Light", C(247, 243, 235), C(8, 8, 7), C(107, 102, 92), C(255, 90, 0), true),
-        new Theme("Runner Dark", C(18, 22, 24), C(247, 247, 242), C(176, 190, 192), C(255, 242, 0), false),
-        new Theme("Runner Light", C(244, 244, 242), C(10, 10, 10), C(76, 85, 85), C(0, 150, 220), true),
+        new Theme("Signal dark", C(13, 14, 15), C(244, 241, 234), C(141, 146, 150), C(255, 90, 0), false),
+        new Theme("Signal OLED", C(0, 0, 0), C(244, 241, 234), C(141, 146, 150), C(255, 90, 0), false),
+        new Theme("Signal light", C(247, 243, 235), C(8, 8, 7), C(107, 102, 92), C(255, 90, 0), true),
+        new Theme("Runner dark", C(18, 22, 24), C(247, 247, 242), C(176, 190, 192), C(255, 242, 0), false),
+        new Theme("Runner OLED", C(0, 0, 0), C(247, 247, 242), C(176, 190, 192), C(255, 242, 0), false),
+        new Theme("Runner light", C(244, 244, 242), C(10, 10, 10), C(76, 85, 85), C(0, 150, 220), true),
+        new Theme("Runner cyan", C(10, 29, 44), C(233, 249, 250), C(157, 198, 208), C(0, 235, 230), false),
     };
 
     public static Theme Get(string name)
     {
         // "App" follows the theme and accent colour every Kinetik app shares.
         if (name == "App") { var l = KinetikSuite.Look.Current; return new Theme("App", l.Card, l.Text, l.Sub, l.Accent, l.Light) { Sig = l.Name != null && (l.Name.StartsWith("Signal") || l.Name.StartsWith("Runner")), Run = l.Name != null && l.Name.StartsWith("Runner") }; }
-        foreach (var t in All) if (t.Name == name) return t;
+        foreach (var t in All) if (string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)) return t;
         return Get("Signal Dark");
     }
 
@@ -4462,7 +4465,7 @@ class SettingsForm : Form
         var tiles = new List<ThemeTile>();
         foreach (var name in new[] { "Auto", "App" }.Concat(Theme.All.Select(t => t.Name)))
         {
-            var tile = new ThemeTile(name, c.ThemeName == name);
+            var tile = new ThemeTile(name, string.Equals(c.ThemeName, name, StringComparison.OrdinalIgnoreCase));
             tile.Click += (s, e) =>
             {
                 c.ThemeName = ((ThemeTile)s).ThemeName;
