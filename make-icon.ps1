@@ -1,4 +1,4 @@
-# Draws icon.ico (and icon.png) in the Kinetik apps' "Graphite glass" style. The drawing lives in the shared
-# Kinetik Shared\make-icons.py, so every app's icon matches; this runs it for KinetikCalendar only. Needs Python and Pillow.
+# Rebuild the approved white-on-orange icon from the suite's vector geometry.
 $ErrorActionPreference = 'Stop'
-python (Join-Path $PSScriptRoot '..\..\Kinetik Shared\make-icons.py') KinetikCalendar
+python (Join-Path $PSScriptRoot '..\..\Kinetik Hub\KinetikHub\make-brand-icons.py') KinetikCalendar
+if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed' }
