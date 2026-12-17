@@ -1912,6 +1912,7 @@ class Painter : IDisposable
     static readonly StringFormat Trim = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center };
     static readonly StringFormat Center = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
     static readonly StringFormat Typo = MakeTypo();
+    static readonly StringFormat Head = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter }; // header titles: no side padding, so they share one left edge
 
     static StringFormat MakeTypo()
     {
@@ -1970,7 +1971,7 @@ class Painter : IDisposable
         {
             fImp = Disp(16f * U);
             fImpS = Disp(14f * U);
-            fTitle.Dispose(); fTitle = Disp(24f * U);
+            fTitle.Dispose(); fTitle = Disp(22f * U); // the suite header size
             fDay.Dispose(); fDay = Disp(13f * U);
             fDayBold.Dispose(); fDayBold = Disp(13f * U);
         }
@@ -2016,13 +2017,17 @@ class Painter : IDisposable
     float Gap { get { return (c.Density == 0 ? 3 : c.Density == 2 ? 12 : 9) * U; } }
     float SubH { get { return (c.Density == 0 ? 14 : 15) * U; } }
 
+    // The suite header (same on Stats, Feeds, Kite, Weather and Clock): a 5 px accent bar, the title, and a 2 px rule ending at 48 px, all in whole pixels.
+    float Bar { get { return (float)Math.Round(5 * U); } }
+    float HeadH { get { return (float)Math.Round(48 * U); } }
+
     float Height(Row r, bool firstInCard)
     {
         switch (r.Kind)
         {
             case 0: return LineH + (r.Sub != null ? SubH : 0) + (r.Now && c.ProgressBars ? 9 * U : 0) + Gap;
             case 1: return firstInCard ? 18 * U : (c.Density == 0 ? 24 : c.Density == 2 ? 34 : 30) * U;
-            case 2: return 36 * U;
+            case 2: return Sig ? HeadH - Pad + 12 * U : 36 * U;
             case 3: return (NavH + 22 + Weeks(ViewAnchor(DateTime.Today), c.FirstDow) * DayH + 8) * U;
             case 5: return 66 * U;
             case 6: return (NavH + 22 + DayH + 10) * U;
@@ -2137,6 +2142,7 @@ class Painter : IDisposable
         U = u;
         Th = Theme.Resolve(c);
         EnsureFonts();
+        Pad = (Th.Sig ? 16 : 18) * U;
         Build();
         float headH = 0;
         for (int i = 0; i < head.Count; i++) { head[i].H = Height(head[i], i == 0); headH += head[i].H; }
@@ -2144,7 +2150,6 @@ class Painter : IDisposable
         for (int i = 0; i < body.Count; i++) { body[i].H = Height(body[i], i == 0 && head.Count == 0); BodyFull += body[i].H; }
         if (head.Count > 0 && body.Count > 0 && head[head.Count - 1].Kind == 3) headH -= 4 * U;
 
-        Pad = 18 * U;
         Margin = c.Shadow && c.Opacity >= 25 ? (int)Math.Ceiling(14 * U) : 1;
         CardW = Math.Max(200, (int)(c.Width * U));
         float full = Pad * 2 + headH + BodyFull - Gap;
@@ -2220,7 +2225,7 @@ class Painter : IDisposable
         var bg = crisp ? Th.Bg : Color.FromArgb(Math.Max(1, alpha), Th.Bg); // alpha ≥ 1 so the whole card still catches clicks
         Draw.Fill(g, card, rad, bg);
         if (c.Border && alpha > 0) Draw.Stroke(g, card, rad, Th.Line, 1);
-        if (Th.Sig) Draw.Fill(g, new RectangleF(card.X, card.Y, card.Width, 5 * U), 0, Th.Accent); // the orange rule across the top
+        if (Th.Sig) Draw.Fill(g, new RectangleF(card.X, card.Y, card.Width, Bar), 0, Th.Accent); // the orange rule across the top
 
         var state = g.Save();
         using (var clip = Draw.Round(card, rad)) g.SetClip(clip);
@@ -2311,9 +2316,18 @@ class Painter : IDisposable
             }
             case 2:
             {
+                if (Sig)
+                {
+                    float top = y - Pad, rule = (float)Math.Round(2 * U), bandH = HeadH - Bar - rule;
+                    float spin = Status(g, it, x1, top + Bar, bandH), th = fTitle.GetHeight(g);
+                    brush.Color = Th.Text;
+                    g.DrawString(it.Label.ToUpper(), fTitle, brush, new RectangleF(x0, top + Bar + (bandH - th) / 2, Math.Max(1, x1 - x0 - spin - 8 * U), th + U), Head);
+                    g.FillRectangle(brush, card.X, top + HeadH - rule, card.Width, rule);
+                    break;
+                }
                 float sw = Status(g, it, x1, y, 22 * U);
                 brush.Color = Th.Text;
-                g.DrawString(Sig ? it.Label.ToUpper() : it.Label, fTitle, brush, new RectangleF(x0, y + (Sig ? 2 * U : 0), Math.Max(1, x1 - x0 - sw - 8 * U), Sig ? 30 * U : 22 * U), Trim);
+                g.DrawString(it.Label, fTitle, brush, new RectangleF(x0, y, Math.Max(1, x1 - x0 - sw - 8 * U), 22 * U), Trim);
                 break;
             }
             case 5:
@@ -2405,9 +2419,10 @@ class Painter : IDisposable
                 break;
         }
 
-        var vsz = g.MeasureString(r.Value ?? "", fv, PointF.Empty, Typo);
+        string value = Sig ? (r.Value ?? "").ToUpper() : r.Value ?? "";
+        var vsz = g.MeasureString(value, fv, PointF.Empty, Typo);
         brush.Color = blk ? Th.Ink : r.Now || r.Soon ? (c.Marker == 3 ? Th.Accent : col) : r.Dim ? Color.FromArgb(150, Th.Sub) : Th.Text;
-        g.DrawString(Sig && r.Value != null ? r.Value.ToUpper() : r.Value ?? "", fv, brush, x1 - vsz.Width, y + (lineH - vsz.Height) / 2, Typo);
+        g.DrawString(value, fv, brush, x1 - vsz.Width, y + (lineH - vsz.Height) / 2, Typo);
         brush.Color = blk ? Th.Ink : Color.FromArgb(r.Dim ? 140 : 240, Th.Text);
         g.DrawString(r.Label, r.Now ? fValue : fLabel, brush, new RectangleF(lx, y, Math.Max(1, x1 - vsz.Width - 10 * U - lx), lineH), Trim);
 
@@ -2888,7 +2903,7 @@ class WidgetForm : Form
     {
         if (!c.Snap) return p;
         var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-        int m = P.Margin, gap = (int)(12 * P.U), reach = (int)(18 * P.U);
+        int m = P.Margin, gap = (int)(12 * DeviceDpi / 96f), reach = (int)(18 * P.U);
         int left = p.X + m, top = p.Y + m, right = p.X + P.WinW - m, bottom = p.Y + P.WinH - m;
         if (Math.Abs(left - (wa.Left + gap)) < reach) p.X = wa.Left + gap - m;
         else if (Math.Abs(right - (wa.Right - gap)) < reach) p.X = wa.Right - gap - P.WinW + m;
@@ -2903,7 +2918,7 @@ class WidgetForm : Form
         if (c.X == int.MinValue || !Screen.AllScreens.Any(sc => sc.WorkingArea.IntersectsWith(new Rectangle(c.X, c.Y, P.WinW, P.WinH))))
         {
             var wa = Screen.PrimaryScreen.WorkingArea;
-            int gap = (int)(12 * P.U);
+            int gap = (int)(12 * DeviceDpi / 96f);
             c.X = wa.Right - gap - P.WinW + P.Margin;
             c.Y = wa.Top + gap - P.Margin;
         }
