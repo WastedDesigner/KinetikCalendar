@@ -15,12 +15,15 @@ tests = Path(__file__).resolve().parent
 app = tests.parent
 root = args.workspace.resolve() if args.workspace else app
 sources = [p for p in root.rglob('Kinetik*.cs') if 'Old Versions' not in p.parts and 'Diagnostics' not in p.parts and '.git' not in p.parts]
-modules = ['using System; using System.Collections.Generic; using System.Linq; using System.IO; using System.Text; using System.Text.RegularExpressions; using System.Globalization; using System.Drawing; using Microsoft.Win32; using System.Windows.Forms;']
+modules = ['using System; using System.Collections.Generic; using System.Linq; using System.IO; using System.Text; using System.Text.RegularExpressions; using System.Globalization; using System.Drawing; using System.Net; using System.Net.Sockets; using System.Threading; using System.Security.Cryptography; using System.Diagnostics; using Microsoft.Win32; using System.Windows.Forms;']
 cases = []
 for source in sources:
     text = source.read_text()
     if source.stem == 'KinetikCalendar':
-        modules.append('class Feed {}\n' + text[text.index('class CalEvent\n'):text.index('// ======================================================================= Demo')])
+        modules.append('static class Program { public const string Version = "test"; public static bool Demo; }\n'
+            + text[text.index('class Feed\n'):text.index('// Every public int, bool and string field is a setting')]
+            + text[text.index('static class Net\n'):text.index('class CalEvent\n')]
+            + text[text.index('class CalEvent\n'):text.index('// ======================================================================= Demo')])
         cases.append('''var recurrence = typeof(Ics).GetMethod("Recur", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
 var occurrences = (IEnumerable<DateTime>)recurrence.Invoke(null, new object[] { new DateTime(2024,1,31,9,0,0), "FREQ=DAILY;BYMONTHDAY=-1;COUNT=3", TimeZoneInfo.Utc, new DateTime(2024,4,1) });
 Check(occurrences.Select(d => d.ToString("yyyy-MM-dd")).SequenceEqual(new[] { "2024-01-31", "2024-02-29", "2024-03-31" }), "actual Calendar negative month-day and COUNT across leap February");
@@ -28,6 +31,34 @@ var until = (IEnumerable<DateTime>)recurrence.Invoke(null, new object[] { new Da
 Check(until.Count() == 2, "actual Calendar last-day UNTIL is inclusive");
 var positive = (IEnumerable<DateTime>)recurrence.Invoke(null, new object[] { new DateTime(2025,1,1,9,0,0), "FREQ=DAILY;BYMONTHDAY=1;COUNT=2", TimeZoneInfo.Utc, new DateTime(2025,4,1) });
 Check(positive.Count() == 2, "actual Calendar positive month-day retained");''')
+        cases.append('''var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start();
+var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+var server = new Thread(() =>
+{
+    for (int i = 0; i < 2; i++)
+    {
+        try
+        {
+            using (var client = listener.AcceptTcpClient()) using (var stream = client.GetStream())
+            {
+                var request = new byte[4096]; stream.Read(request, 0, request.Length);
+                var head = Encoding.ASCII.GetBytes(i == 0 ? "HTTP/1.1 404 Not Found\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n" : "HTTP/1.1 403 Forbidden\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n");
+                stream.Write(head, 0, head.Length); stream.Flush();
+            }
+        }
+        catch { }
+    }
+}) { IsBackground = true }; server.Start();
+try
+{
+    var missing = new Feed { Url = "http://127.0.0.1:" + port + "/missing.ics" };
+    Net.Sync(missing);
+    Check(missing.Failed && missing.Status.StartsWith("Link not found (404)"), "calendar link returning HTTP 404 is reported without throwing");
+    var forbidden = new Feed { Url = "http://127.0.0.1:" + port + "/forbidden.ics" };
+    Net.Sync(forbidden);
+    Check(forbidden.Failed && forbidden.Status.StartsWith("Access denied (403)"), "calendar link returning HTTP 403 is reported without throwing");
+}
+finally { listener.Stop(); server.Join(2000); }''')
     elif source.stem == 'KinetikNotes':
         regex = re.search(r'^    static readonly Regex TaskLineRx.*$', text, re.M).group(0)
         methods = text[text.index('    public static bool Toggle('):text.index('    // Opens a note')]
