@@ -534,9 +534,10 @@ static class Net
             var r = we.Response as HttpWebResponse;
             if (r != null)
             {
-                bool unchanged = r.StatusCode == HttpStatusCode.NotModified;
+                int code = (int)r.StatusCode;
                 r.Close();
-                if (unchanged) return null;
+                if (code == (int)HttpStatusCode.NotModified) return null;
+                throw new HttpStatusException(code, we);
             }
             throw;
         }
@@ -548,18 +549,34 @@ static class Net
         return Get(url, ref e, ref m);
     }
 
+    // Carries the HTTP status code because the response is closed before the exception reaches Friendly.
+    sealed class HttpStatusException : Exception
+    {
+        public readonly int StatusCode;
+        public HttpStatusException(int code, Exception inner) : base("Server returned (" + code + ")", inner) { StatusCode = code; }
+    }
+
+    static string StatusText(int code)
+    {
+        if (code == 401 || code == 403) return "Access denied (" + code + "). The link may have been reset";
+        if (code == 404) return "Link not found (404). It may have been reset or unpublished";
+        return "Server error (" + code + ")";
+    }
+
     public static string Friendly(Exception ex)
     {
+        var hs = ex as HttpStatusException;
+        if (hs != null) return StatusText(hs.StatusCode);
         var we = ex as WebException;
         if (we != null)
         {
             var r = we.Response as HttpWebResponse;
             if (r != null)
             {
-                int code = (int)r.StatusCode;
-                if (code == 401 || code == 403) return "Access denied (" + code + "). The link may have been reset";
-                if (code == 404) return "Link not found (404). It may have been reset or unpublished";
-                return "Server error (" + code + ")";
+                int code;
+                try { code = (int)r.StatusCode; }
+                catch (ObjectDisposedException) { return "Server error"; }
+                return StatusText(code);
             }
             if (we.Status == WebExceptionStatus.Timeout) return "Timed out";
             if (we.Status == WebExceptionStatus.NameResolutionFailure || we.Status == WebExceptionStatus.ConnectFailure) return "Offline";
@@ -1670,7 +1687,8 @@ class CalApp : ApplicationContext
         Widget.SyncStarted();
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            foreach (var f in feeds) Net.Sync(f);
+            try { foreach (var f in feeds) Net.Sync(f); }
+            catch { }
             try { ui.BeginInvoke((Action)(() => SyncDone(feeds.Any(f => f.Changed)))); } catch { }
         });
     }
